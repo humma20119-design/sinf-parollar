@@ -88,6 +88,7 @@ label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:14px
   <section id="classView" class="hide">
     <div class="search"><input id="q" type="search" placeholder="O'quvchini qidirish" autocomplete="off"></div>
     <div class="chips">
+      <button class="btn pri" id="allBtn" type="button">Hammasiga birdan kirish</button>
       <button class="btn" id="bulkBtn" type="button">Ro'yxatdan qo'shish</button>
       <button class="btn" id="clsSetBtn" type="button">Sinf sozlamalari</button>
     </div>
@@ -105,7 +106,7 @@ label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:14px
 /* ---- Android ko'prigi (brauzerda sinash uchun zaxira) ---- */
 const A=window.Android||{
   load:()=>localStorage.getItem('sinf_test')||'{"classes":[]}',save:j=>localStorage.setItem('sinf_test',j),
-  open:(u,l,p,n)=>console.log('open',u,l,n),copy:t=>navigator.clipboard&&navigator.clipboard.writeText(t),
+  open:(u,l,p,n)=>console.log('open',u,l,n),openGrid:(j,t)=>console.log('grid',t,j),copy:t=>navigator.clipboard&&navigator.clipboard.writeText(t),
   exportBackup:j=>console.log('export',j.length),importBackup:()=>{},openUrl:u=>console.log(u)};
 
 const $=id=>document.getElementById(id);
@@ -254,6 +255,12 @@ $('bulkBtn').onclick=()=>{
   };
 };
 $('clsSetBtn').onclick=()=>classForm(cur);
+$('allBtn').onclick=()=>{
+  const list=cur.accounts.slice().sort((a,b)=>coll.compare(a.name,b.name)).filter(a=>accUrl(a));
+  if(!list.length){toast('Avval akkaunt qo\'shing');return}
+  if(!A.openGrid){toast('Bu versiyada ishlamaydi');return}
+  A.openGrid(JSON.stringify(list.map(a=>({id:a.id,name:a.name,url:accUrl(a),login:a.login,pass:a.pass}))),cur.name);
+};
 
 /* ---- menyu, zaxira ---- */
 $('menuBtn').onclick=()=>{

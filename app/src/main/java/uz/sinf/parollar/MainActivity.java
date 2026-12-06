@@ -249,6 +249,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void openGrid(String accountsJson, String title) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(MainActivity.this, GridActivity.class);
+                i.putExtra("accounts", accountsJson);
+                i.putExtra("title", title);
+                startActivity(i);
+            });
+        }
+
+        @JavascriptInterface
         public void copy(String text) {
             runOnUiThread(() -> {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
