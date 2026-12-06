@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>Sinf parollari</title>
+<title>SVU</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f1e8,#0f1a15);--paper:light-dark(#fffdf7,#17251e);--ink:light-dark(#1a2a22,#e8efe9);--mute:light-dark(#5d6b63,#9db0a5);--line:light-dark(#dde5df,#2a4237);--green:light-dark(#1f5a41,#3f9a70);--cover:#1f4d3a;--red:light-dark(#c63b26,#ff7a63);--soft:light-dark(#e7efe9,#1d3128)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -74,7 +74,7 @@ label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:14px
 <body>
 <header class="top">
   <button class="ib hide" id="backBtn" type="button" aria-label="Orqaga">←</button>
-  <h1 id="title">Sinf parollari</h1>
+  <h1 id="title">SVU</h1>
   <button class="ib" id="menuBtn" type="button" aria-label="Menyu">⋮</button>
 </header>
 
@@ -135,7 +135,7 @@ function sureBtn(btn,label,fn){btn.onclick=()=>{if(btn.dataset.sure){fn()}else{b
 /* ---- sinflar ---- */
 function renderClasses(){
   cur=null;query='';
-  $('title').textContent='Sinf parollari';$('backBtn').classList.add('hide');
+  $('title').textContent='SVU';$('backBtn').classList.add('hide');
   $('classesView').classList.remove('hide');$('classView').classList.add('hide');
   $('fab').textContent='＋ Sinf yaratish';
   $('clsGrid').innerHTML=data.classes.length?data.classes.map(c=>
