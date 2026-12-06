@@ -207,8 +207,6 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------ yangilanish
-    }
-
     private void checkUpdate() {
         new Thread(() -> {
             HttpURLConnection con = null;
