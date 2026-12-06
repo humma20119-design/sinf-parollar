@@ -33,6 +33,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -71,6 +73,19 @@ public class GridActivity extends Activity {
     private LinearLayout body;
     private TextView pageLabel;
     private int perPage = 4, page = 0;
+    private TextView titleView;
+    private String baseTitle;
+
+    // Natijalar: 1 = kirdi, 2 = kira olmadi
+    private static final int OK = 1, FAIL = 2;
+    private final Map<String, Integer> result = new HashMap<>();
+    private final Map<String, String> reason = new HashMap<>();
+
+    // Navbat bilan kiritish
+    private static final long PAGE_TIMEOUT = 45000;
+    private boolean running = false;
+    private int runPages = 0;
+    private long pageStart = 0, completeAt = 0;
     private Tile expanded;
     private final Set<String> onceDone = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -129,7 +144,9 @@ public class GridActivity extends Activity {
         bar.setPadding(dp(8), dp(6), dp(4), dp(6));
 
         TextView title = new TextView(this);
-        title.setText(getIntent().getStringExtra("title"));
+        titleView = title;
+        baseTitle = getIntent().getStringExtra("title");
+        title.setText(baseTitle);
         title.setTextColor(Color.WHITE);
         title.setTextSize(18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -169,6 +186,7 @@ public class GridActivity extends Activity {
 
         showPage(0);
         handler.postDelayed(ticker, 1000);
+        if (getIntent().getBooleanExtra("auto", false)) startRun(false);
     }
 
     // ------------------------------------------------ profillar
@@ -195,6 +213,8 @@ public class GridActivity extends Activity {
         if (p < 0 || p >= pageCount()) return;
         page = p;
         expanded = null;
+        pageStart = SystemClock.elapsedRealtime();
+        completeAt = 0;
         destroyTiles();
         pageLabel.setText((page + 1) + "/" + pageCount());
 
@@ -311,7 +331,10 @@ public class GridActivity extends Activity {
             long left = Math.max(0, (t.nextAt - SystemClock.elapsedRealtime() + 999) / 1000);
             extra = "  ↻" + left;
         }
-        t.header.setText((ok ? "✓ " : "") + t.acc.name + extra);
+        Integer r = result.get(t.acc.id);
+        String mark = r == null ? (ok ? "… " : "") : (r == OK ? "✓ " : "✗ ");
+        t.header.setText(mark + t.acc.name + extra);
+        t.header.setBackgroundColor(r != null && r == FAIL ? Color.parseColor("#C63B26") : Color.TRANSPARENT);
     }
 
     // ------------------------------------------------ avto-yangilash
@@ -319,6 +342,26 @@ public class GridActivity extends Activity {
         if (t.ready) return;
         t.ready = true;
         schedule(t);
+        handler.postDelayed(() -> verify(t), 2000);
+    }
+
+    /** Kirgandan keyin sahifada hali ham parol maydoni bo'lsa — kirish muvaffaqiyatsiz. */
+    private void verify(Tile t) {
+        if (!t.alive) return;
+        t.web.evaluateJavascript("(function(){var p=document.querySelectorAll('input[type=password]');" +
+                "for(var i=0;i<p.length;i++){var r=p[i].getBoundingClientRect();if(r.width>0&&r.height>0)return true;}return false;})()",
+                v -> {
+                    if (!t.alive) return;
+                    if ("true".equals(v)) {
+                        result.put(t.acc.id, FAIL);
+                        reason.put(t.acc.id, "login yoki parol noto'g'ri bo'lishi mumkin");
+                    } else {
+                        result.put(t.acc.id, OK);
+                        reason.remove(t.acc.id);
+                    }
+                    setStatus(t);
+                    updateRunTitle();
+                });
     }
 
     private void schedule(Tile t) {
@@ -335,6 +378,7 @@ public class GridActivity extends Activity {
 
     private void tick() {
         long now = SystemClock.elapsedRealtime();
+        if (running) runStep(now);
         for (Tile t : tiles) {
             if (t.nextAt <= 0) continue;
             // Foydalanuvchi shu oynachada ishlayotgan bo'lsa, kutib turamiz
@@ -403,6 +447,102 @@ public class GridActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------ navbat bilan kiritish
+    private void startRun(boolean onlyFailed) {
+        if (onlyFailed) {
+            List<Acc> failed = new ArrayList<>(), rest = new ArrayList<>();
+            for (Acc a : accounts) {
+                Integer r = result.get(a.id);
+                if (r == null || r == FAIL) failed.add(a); else rest.add(a);
+            }
+            if (failed.isEmpty()) return;
+            for (Acc a : failed) {
+                wipe(a);
+                loggedIn.remove(a.id);
+                onceDone.remove(a.id);
+                result.remove(a.id);
+                reason.remove(a.id);
+            }
+            accounts.clear();
+            accounts.addAll(failed);
+            accounts.addAll(rest);
+            runPages = (failed.size() + perPage - 1) / perPage;
+        } else {
+            runPages = pageCount();
+        }
+        running = true;
+        showPage(0);
+        updateRunTitle();
+        Toast.makeText(this, "Navbat bilan kiritish boshlandi", Toast.LENGTH_SHORT).show();
+    }
+
+    private void runStep(long now) {
+        boolean allDone = !tiles.isEmpty();
+        for (Tile t : tiles) {
+            if (!result.containsKey(t.acc.id)) allDone = false;
+        }
+        if (allDone) {
+            if (completeAt == 0) completeAt = now + 1500;
+            if (now < completeAt) return;
+        } else if (now - pageStart < PAGE_TIMEOUT) {
+            return;
+        } else {
+            for (Tile t : tiles) {
+                if (!result.containsKey(t.acc.id)) {
+                    result.put(t.acc.id, FAIL);
+                    reason.put(t.acc.id, loggedIn.contains(t.acc.id)
+                            ? "javob kelmadi" : "login maydoni topilmadi yoki sayt ochilmadi");
+                }
+            }
+        }
+        if (page + 1 < runPages) {
+            showPage(page + 1);
+            updateRunTitle();
+        } else {
+            finishRun();
+        }
+    }
+
+    private int okCount() {
+        int n = 0;
+        for (Acc a : accounts) {
+            Integer r = result.get(a.id);
+            if (r != null && r == OK) n++;
+        }
+        return n;
+    }
+
+    private void updateRunTitle() {
+        if (titleView == null) return;
+        int ok = okCount();
+        if (running) titleView.setText("Kiritilmoqda: " + ok + "/" + accounts.size());
+        else if (!result.isEmpty()) titleView.setText(baseTitle + " · " + ok + "/" + accounts.size() + " ✓");
+        else titleView.setText(baseTitle);
+    }
+
+    private void finishRun() {
+        running = false;
+        updateRunTitle();
+        StringBuilder sb = new StringBuilder();
+        int ok = okCount(), failed = 0;
+        for (Acc a : accounts) {
+            Integer r = result.get(a.id);
+            if (r == null || r == FAIL) {
+                failed++;
+                String why = reason.get(a.id);
+                sb.append("✗ ").append(a.name).append(" — ").append(why == null ? "kirilmadi" : why).append("\n");
+            }
+        }
+        String msg = accounts.size() + " ta o'quvchidan " + ok + " tasi kirdi.";
+        if (failed > 0) msg += "\n\nKira olmadi:\n" + sb;
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(failed == 0 ? "Hammasi kirdi ✓" : "Natija")
+                .setMessage(msg)
+                .setPositiveButton("Yopish", null);
+        if (failed > 0) b.setNeutralButton("Kira olmaganlarni qayta", (d, w) -> startRun(true));
+        b.show();
+    }
+
     // ------------------------------------------------ menyular
     private void showTileMenu(View anchor, Tile t) {
         PopupMenu pm = new PopupMenu(this, anchor);
@@ -423,6 +563,8 @@ public class GridActivity extends Activity {
                     wipe(t.acc);
                     loggedIn.remove(t.acc.id);
                     onceDone.remove(t.acc.id);
+                    result.remove(t.acc.id);
+                    reason.remove(t.acc.id);
                     t.submits = 0;
                     t.sawLogin = false;
                     t.ready = false;
@@ -438,6 +580,7 @@ public class GridActivity extends Activity {
 
     private void showMainMenu(View anchor) {
         PopupMenu pm = new PopupMenu(this, anchor);
+        pm.getMenu().add(0, 20, 0, running ? "■ Navbat bilan kiritishni to'xtatish" : "▶ Navbat bilan hammasini kiritish");
         pm.getMenu().add(0, 2, 0, "Ekranda 2 ta");
         pm.getMenu().add(0, 4, 1, "Ekranda 4 ta");
         pm.getMenu().add(0, 6, 2, "Ekranda 6 ta");
@@ -452,12 +595,20 @@ public class GridActivity extends Activity {
                     }
                     Toast.makeText(this, AutoRefresh.label(this), Toast.LENGTH_SHORT).show();
                 }
+            } else if (id == 20) {
+                if (running) {
+                    running = false;
+                    updateRunTitle();
+                } else {
+                    startRun(false);
+                }
             } else if (id == 10) {
                 for (Tile t : tiles) t.web.reload();
             } else {
                 int first = page * perPage;
                 perPage = id;
                 getSharedPreferences("sinf_data", MODE_PRIVATE).edit().putInt("grid_per_page", id).apply();
+                if (running) runPages = pageCount();
                 showPage(first / perPage);
             }
             return true;

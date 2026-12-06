@@ -250,10 +250,20 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openGrid(String accountsJson, String title) {
+            startGrid(accountsJson, title, false);
+        }
+
+        @JavascriptInterface
+        public void openGridAuto(String accountsJson, String title) {
+            startGrid(accountsJson, title, true);
+        }
+
+        private void startGrid(String accountsJson, String title, boolean auto) {
             runOnUiThread(() -> {
                 Intent i = new Intent(MainActivity.this, GridActivity.class);
                 i.putExtra("accounts", accountsJson);
                 i.putExtra("title", title);
+                i.putExtra("auto", auto);
                 startActivity(i);
             });
         }
