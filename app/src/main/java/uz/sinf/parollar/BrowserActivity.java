@@ -12,6 +12,9 @@ import android.widget.Toast;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -45,7 +48,18 @@ public class BrowserActivity extends Activity {
     private String login, pass;
     private int submits = 0;
     private boolean passDone = false;
-    private String startUrl;
+    private String startUrl, name;
+    private TextView title;
+    private boolean ready = false, onceDone = false;
+    private long nextAt = 0, lastTouch = 0;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            tick();
+            handler.postDelayed(this, 1000);
+        }
+    };
     private ValueCallback<Uri[]> fileCallback;
     private static final int REQ_FILE = 21;
 
@@ -55,7 +69,7 @@ public class BrowserActivity extends Activity {
         getWindow().setStatusBarColor(Color.parseColor("#1F4D3A"));
         String url = getIntent().getStringExtra("url");
         startUrl = url;
-        String name = getIntent().getStringExtra("name");
+        name = getIntent().getStringExtra("name");
         login = getIntent().getStringExtra("login");
         pass = getIntent().getStringExtra("pass");
 
@@ -71,7 +85,7 @@ public class BrowserActivity extends Activity {
         int pad = dp(8);
         bar.setPadding(pad, pad, pad, pad);
 
-        TextView title = new TextView(this);
+        title = new TextView(this);
         title.setText(name);
         title.setTextColor(Color.WHITE);
         title.setTextSize(18);
@@ -88,13 +102,21 @@ public class BrowserActivity extends Activity {
             pm.getMenu().add(0, 3, 2, "Parolni nusxalash");
             pm.getMenu().add(0, 4, 3, "Sahifani yangilash");
             pm.getMenu().add(0, 5, 4, "Boshidan ochish");
+            AutoRefresh.addSubMenu(this, pm.getMenu(), 5);
             pm.setOnMenuItemClickListener(item -> {
+                if (AutoRefresh.handle(this, item.getItemId())) {
+                    if (item.getItemId() >= 900) {
+                        if (ready) schedule();
+                        Toast.makeText(this, AutoRefresh.label(this), Toast.LENGTH_SHORT).show();
+                    }
+                    return true;
+                }
                 switch (item.getItemId()) {
                     case 1: submits = 0; injectAutofill(true); break;
                     case 2: copy(login, "Login nusxalandi"); break;
                     case 3: copy(pass, "Parol nusxalandi"); break;
                     case 4: web.reload(); break;
-                    case 5: passDone = false; submits = 0; wipeSession(); web.loadUrl(startUrl); break;
+                    case 5: passDone = false; submits = 0; ready = false; onceDone = false; nextAt = 0; updateTitle(); wipeSession(); web.loadUrl(startUrl); break;
                 }
                 return true;
             });
@@ -127,8 +149,10 @@ public class BrowserActivity extends Activity {
                 progress.setVisibility(View.GONE);
                 swipe.setRefreshing(false);
                 innerTop = true;
-                view.evaluateJavascript(TOP_WATCH, null);
+                view.evaluateJavascript(Autofill.TOP_WATCH, null);
                 if (!passDone) injectAutofill(false);
+                else if (!ready) markReady();
+                else if (AutoRefresh.mode(BrowserActivity.this) == AutoRefresh.EVERY && nextAt == 0) schedule();
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -158,12 +182,58 @@ public class BrowserActivity extends Activity {
         swipe = new SwipeRefreshLayout(this);
         swipe.setColorSchemeColors(Color.parseColor("#1F4D3A"), Color.parseColor("#C63B26"));
         swipe.setOnChildScrollUpCallback((parent, child) -> !innerTop || web.getScrollY() > 0 || web.canScrollVertically(-1));
-        swipe.setOnRefreshListener(() -> web.reload());
+        swipe.setOnRefreshListener(() -> {
+            nextAt = 0;
+            web.reload();
+        });
+        web.setOnTouchListener((v, e) -> {
+            lastTouch = SystemClock.elapsedRealtime();
+            return false;
+        });
         swipe.addView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(swipe, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
         web.loadUrl(url);
+        handler.postDelayed(ticker, 1000);
+    }
+
+    // ------------------------------------------------ avto-yangilash
+    private void markReady() {
+        if (ready) return;
+        ready = true;
+        schedule();
+    }
+
+    private void schedule() {
+        int mode = AutoRefresh.mode(this);
+        if (mode == AutoRefresh.EVERY || (mode == AutoRefresh.ONCE && !onceDone)) {
+            nextAt = SystemClock.elapsedRealtime() + AutoRefresh.seconds(this) * 1000L;
+        } else {
+            nextAt = 0;
+        }
+        updateTitle();
+    }
+
+    private void tick() {
+        if (nextAt <= 0) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastTouch < 8000) nextAt = Math.max(nextAt, now + 1000);
+        if (nextAt <= now) {
+            nextAt = 0;
+            if (AutoRefresh.mode(this) == AutoRefresh.ONCE) onceDone = true;
+            web.reload();
+        }
+        updateTitle();
+    }
+
+    private void updateTitle() {
+        String extra = "";
+        if (nextAt > 0) {
+            long left = Math.max(0, (nextAt - SystemClock.elapsedRealtime() + 999) / 1000);
+            extra = "  ↻" + left;
+        }
+        title.setText((passDone ? "✓ " : "") + name + extra);
     }
 
     private TextView barButton(String text) {
@@ -234,7 +304,13 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface
         public void passFilled() {
-            runOnUiThread(() -> passDone = true);
+            runOnUiThread(() -> {
+                passDone = true;
+                updateTitle();
+                handler.postDelayed(() -> {
+                    if (!ready && passDone) markReady();
+                }, 4000);
+            });
         }
     }
 
@@ -246,16 +322,11 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
         wipeSession();
         web.destroy();
         super.onDestroy();
     }
 
-    /** Ichki aylantiriladigan bloklar tepada ekanini kuzatadi (pastga tortib yangilash uchun). */
-    private static final String TOP_WATCH = "(function(){if(window.__sinfTop)return;window.__sinfTop=1;" +
-            "document.addEventListener('touchstart',function(e){var el=e.target,top=true;" +
-            "while(el&&el.nodeType===1&&el!==document.documentElement){if(el.scrollTop>0&&el.scrollHeight>el.clientHeight){top=false;break;}el=el.parentElement;}" +
-            "var se=document.scrollingElement;if(se&&se.scrollTop>0)top=false;" +
-            "try{SinfBridge.setTop(top);}catch(x){}},{passive:true,capture:true});})();";
 
 }

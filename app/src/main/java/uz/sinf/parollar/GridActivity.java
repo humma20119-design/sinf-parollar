@@ -7,6 +7,9 @@ import android.content.ClipboardManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -20,6 +23,7 @@ import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.webkit.Profile;
 import androidx.webkit.ProfileStore;
 import androidx.webkit.WebViewCompat;
@@ -51,7 +55,14 @@ public class GridActivity extends Activity {
         LinearLayout box;
         TextView header;
         WebView web;
+        SwipeRefreshLayout swipe;
+        volatile boolean innerTop = true;
         int submits = 0;
+        boolean sawLogin = false;   // shu oynachada kirish bo'ldi (yoki avval kirilgan)
+        boolean ready = false;      // to'liq kirildi
+        long nextAt = 0;            // keyingi avto-yangilash vaqti
+        long lastTouch = 0;
+        boolean alive = true;
     }
 
     private final List<Acc> accounts = new ArrayList<>();
@@ -61,6 +72,15 @@ public class GridActivity extends Activity {
     private TextView pageLabel;
     private int perPage = 4, page = 0;
     private Tile expanded;
+    private final Set<String> onceDone = new HashSet<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            tick();
+            handler.postDelayed(this, 1000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -148,6 +168,7 @@ public class GridActivity extends Activity {
         setContentView(root);
 
         showPage(0);
+        handler.postDelayed(ticker, 1000);
     }
 
     // ------------------------------------------------ profillar
@@ -244,22 +265,87 @@ public class GridActivity extends Activity {
         s.setDisplayZoomControls(false);
         s.setSaveFormData(false);
         t.web.addJavascriptInterface(new TileBridge(t), "SinfBridge");
+        t.sawLogin = loggedIn.contains(a.id);
+        t.web.setOnTouchListener((v, e) -> {
+            t.lastTouch = SystemClock.elapsedRealtime();
+            return false;
+        });
         t.web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (!loggedIn.contains(a.id)) fill(t, false);
+                if (!t.alive) return;
+                t.swipe.setRefreshing(false);
+                t.innerTop = true;
+                view.evaluateJavascript(Autofill.TOP_WATCH, null);
+                if (!loggedIn.contains(a.id)) {
+                    fill(t, false);
+                } else if (t.sawLogin) {
+                    if (!t.ready) markReady(t);
+                    else if (AutoRefresh.mode(GridActivity.this) == AutoRefresh.EVERY && t.nextAt == 0) schedule(t);
+                }
             }
         });
 
+        // Pastga tortib yangilash
+        t.swipe = new SwipeRefreshLayout(this);
+        t.swipe.setColorSchemeColors(Color.parseColor(GREEN), Color.parseColor("#C63B26"));
+        t.swipe.setOnChildScrollUpCallback((parent, child) ->
+                !t.innerTop || t.web.getScrollY() > 0 || t.web.canScrollVertically(-1));
+        t.swipe.setOnRefreshListener(() -> {
+            t.nextAt = 0;
+            t.web.reload();
+        });
+        t.swipe.addView(t.web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         t.box.addView(head);
-        t.box.addView(t.web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        t.box.addView(t.swipe, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         t.web.loadUrl(a.url);
         return t;
     }
 
     private void setStatus(Tile t) {
+        if (t.header == null) return;
         boolean ok = loggedIn.contains(t.acc.id);
-        t.header.setText((ok ? "✓ " : "") + t.acc.name);
+        String extra = "";
+        if (t.nextAt > 0) {
+            long left = Math.max(0, (t.nextAt - SystemClock.elapsedRealtime() + 999) / 1000);
+            extra = "  ↻" + left;
+        }
+        t.header.setText((ok ? "✓ " : "") + t.acc.name + extra);
+    }
+
+    // ------------------------------------------------ avto-yangilash
+    private void markReady(Tile t) {
+        if (t.ready) return;
+        t.ready = true;
+        schedule(t);
+    }
+
+    private void schedule(Tile t) {
+        int mode = AutoRefresh.mode(this);
+        long now = SystemClock.elapsedRealtime();
+        long delay = AutoRefresh.seconds(this) * 1000L;
+        if (mode == AutoRefresh.EVERY || (mode == AutoRefresh.ONCE && !onceDone.contains(t.acc.id))) {
+            t.nextAt = now + delay;
+        } else {
+            t.nextAt = 0;
+        }
+        setStatus(t);
+    }
+
+    private void tick() {
+        long now = SystemClock.elapsedRealtime();
+        for (Tile t : tiles) {
+            if (t.nextAt <= 0) continue;
+            // Foydalanuvchi shu oynachada ishlayotgan bo'lsa, kutib turamiz
+            if (now - t.lastTouch < 8000) t.nextAt = Math.max(t.nextAt, now + 1000);
+            if (t.nextAt <= now) {
+                t.nextAt = 0;
+                if (AutoRefresh.mode(this) == AutoRefresh.ONCE) onceDone.add(t.acc.id);
+                t.web.reload();
+            }
+            setStatus(t);
+        }
     }
 
     private void fill(Tile t, boolean manual) {
@@ -280,10 +366,20 @@ public class GridActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setTop(boolean top) {
+            t.innerTop = top;
+        }
+
+        @JavascriptInterface
         public void passFilled() {
             runOnUiThread(() -> {
                 loggedIn.add(t.acc.id);
-                if (t.header != null) setStatus(t);
+                t.sawLogin = true;
+                setStatus(t);
+                // Sahifa almashmasa ham (bir sahifali saytlar) 4 soniyadan keyin kirildi deb hisoblaymiz
+                handler.postDelayed(() -> {
+                    if (t.alive && !t.ready) markReady(t);
+                }, 4000);
             });
         }
     }
@@ -326,7 +422,11 @@ public class GridActivity extends Activity {
                 case 6:
                     wipe(t.acc);
                     loggedIn.remove(t.acc.id);
+                    onceDone.remove(t.acc.id);
                     t.submits = 0;
+                    t.sawLogin = false;
+                    t.ready = false;
+                    t.nextAt = 0;
                     setStatus(t);
                     t.web.loadUrl(t.acc.url);
                     break;
@@ -342,9 +442,17 @@ public class GridActivity extends Activity {
         pm.getMenu().add(0, 4, 1, "Ekranda 4 ta");
         pm.getMenu().add(0, 6, 2, "Ekranda 6 ta");
         pm.getMenu().add(0, 10, 3, "Hammasini yangilash");
+        AutoRefresh.addSubMenu(this, pm.getMenu(), 4);
         pm.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
-            if (id == 10) {
+            if (AutoRefresh.handle(this, id)) {
+                if (id >= 900) {
+                    for (Tile t : tiles) {
+                        if (t.ready) schedule(t);
+                    }
+                    Toast.makeText(this, AutoRefresh.label(this), Toast.LENGTH_SHORT).show();
+                }
+            } else if (id == 10) {
                 for (Tile t : tiles) t.web.reload();
             } else {
                 int first = page * perPage;
@@ -382,6 +490,7 @@ public class GridActivity extends Activity {
     private void destroyTiles() {
         if (body != null) body.removeAllViews();
         for (Tile t : tiles) {
+            t.alive = false;
             t.header = null;
             t.web.stopLoading();
             t.web.destroy();
@@ -397,6 +506,7 @@ public class GridActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
         destroyTiles();
         for (Acc a : accounts) wipe(a);
         super.onDestroy();

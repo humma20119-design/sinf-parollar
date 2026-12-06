@@ -14,6 +14,13 @@ final class Autofill {
                 .replace("__MANUAL__", manual ? "true" : "false");
     }
 
+    /** Ichki aylantiriladigan bloklar tepada ekanini kuzatadi (pastga tortib yangilash uchun). */
+    static final String TOP_WATCH = "(function(){if(window.__sinfTop)return;window.__sinfTop=1;" +
+            "document.addEventListener('touchstart',function(e){var el=e.target,top=true;" +
+            "while(el&&el.nodeType===1&&el!==document.documentElement){if(el.scrollTop>0&&el.scrollHeight>el.clientHeight){top=false;break;}el=el.parentElement;}" +
+            "var se=document.scrollingElement;if(se&&se.scrollTop>0)top=false;" +
+            "try{SinfBridge.setTop(top);}catch(x){}},{passive:true,capture:true});})();";
+
     /** Sahifadagi login/parol maydonlarini topib to'ldiradigan skript. */
     static final String SCRIPT = "(function(){\n" +
             "var LOGIN=__LOGIN__,PASS=__PASS__,SUBMIT=__SUBMIT__,MANUAL=__MANUAL__;\n" +
