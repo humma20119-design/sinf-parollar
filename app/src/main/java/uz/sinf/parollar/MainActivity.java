@@ -6,29 +6,67 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.PersistableBundle;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
-/** Bosh oyna: sinflar va akkauntlar ro'yxati (assets/index.html). */
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+/** Bosh oyna: sinflar va akkauntlar (assets/index.html). */
 public class MainActivity extends Activity {
+
+    private static final String REPO = "humma20119-design/sinf-parollar";
+    private static final String KEY_ALIAS = "sinf_parollar_key";
+    private static final int REQ_EXPORT = 11, REQ_IMPORT = 12;
 
     private WebView web;
     private SharedPreferences prefs;
+    private String pendingExport;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(Color.parseColor("#1F4D3A"));
         prefs = getSharedPreferences("sinf_data", MODE_PRIVATE);
 
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                checkUpdate();
+            }
+        });
         web.addJavascriptInterface(new Bridge(), "Android");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
@@ -41,15 +79,161 @@ public class MainActivity extends Activity {
         });
     }
 
+    // ------------------------------------------------ shifrlangan saqlash
+    private SecretKey key() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (ks.containsAlias(KEY_ALIAS)) {
+            return ((KeyStore.SecretKeyEntry) ks.getEntry(KEY_ALIAS, null)).getSecretKey();
+        }
+        KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        kg.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build());
+        return kg.generateKey();
+    }
+
+    private String encrypt(String plain) throws Exception {
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, key());
+        byte[] iv = c.getIV();
+        byte[] ct = c.doFinal(plain.getBytes(StandardCharsets.UTF_8));
+        return Base64.encodeToString(iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(ct, Base64.NO_WRAP);
+    }
+
+    private String decrypt(String blob) throws Exception {
+        String[] p = blob.split(":");
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(p[0], Base64.NO_WRAP)));
+        return new String(c.doFinal(Base64.decode(p[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
+    }
+
+    private synchronized String loadData() {
+        String enc = prefs.getString("data_enc", null);
+        if (enc != null) {
+            try {
+                return decrypt(enc);
+            } catch (Exception e) {
+                // Shifr ochilmasa, eski blobni yo'qotmaslik uchun alohida saqlab qo'yamiz
+                prefs.edit().putString("data_enc_broken_" + System.currentTimeMillis(), enc).commit();
+            }
+        }
+        String plain = prefs.getString("data", null);
+        if (plain != null) {
+            saveData(plain); // eski versiyadan ko'chirish
+            return plain;
+        }
+        return "{\"classes\":[]}";
+    }
+
+    private synchronized void saveData(String json) {
+        try {
+            prefs.edit().putString("data_enc", encrypt(json)).remove("data").commit();
+        } catch (Exception e) {
+            // Keystore ishlamasa, ma'lumot yo'qolmasin
+            prefs.edit().putString("data", json).commit();
+        }
+    }
+
+    // ------------------------------------------------ zaxira fayllar
+    @Override
+    protected void onActivityResult(int req, int res, Intent intent) {
+        super.onActivityResult(req, res, intent);
+        if (res != RESULT_OK || intent == null || intent.getData() == null) {
+            if (req == REQ_EXPORT) js("window.onExported && window.onExported(false)");
+            return;
+        }
+        Uri uri = intent.getData();
+        if (req == REQ_EXPORT && pendingExport != null) {
+            try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
+                os.write(pendingExport.getBytes(StandardCharsets.UTF_8));
+                js("window.onExported && window.onExported(true)");
+            } catch (Exception e) {
+                js("window.onExported && window.onExported(false)");
+            }
+            pendingExport = null;
+        } else if (req == REQ_IMPORT) {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                String text = bo.toString("UTF-8");
+                js("window.onImport && window.onImport(" + JSONObject.quote(text) + ")");
+            } catch (Exception e) {
+                toast("Faylni o'qib bo'lmadi");
+            }
+        }
+    }
+
+    // ------------------------------------------------ yangilanish
+    private long versionCode() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private void checkUpdate() {
+        new Thread(() -> {
+            HttpURLConnection con = null;
+            try {
+                con = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                con.setConnectTimeout(8000);
+                con.setReadTimeout(8000);
+                con.setRequestProperty("Accept", "application/vnd.github+json");
+                if (con.getResponseCode() != 200) return;
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                try (InputStream is = con.getInputStream()) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                }
+                JSONObject rel = new JSONObject(bo.toString("UTF-8"));
+                String tag = rel.optString("tag_name", "");
+                long latest = Long.parseLong(tag.replaceAll("[^0-9]", ""));
+                if (latest <= versionCode()) return;
+                JSONArray assets = rel.optJSONArray("assets");
+                String url = rel.optString("html_url");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject a = assets.getJSONObject(i);
+                        if (a.optString("name").endsWith(".apk")) url = a.optString("browser_download_url");
+                    }
+                }
+                String fu = url;
+                runOnUiThread(() -> js("window.showUpdate && window.showUpdate(" + JSONObject.quote("1." + latest)
+                        + "," + JSONObject.quote(fu) + ")"));
+            } catch (Exception ignored) {
+            } finally {
+                if (con != null) con.disconnect();
+            }
+        }).start();
+    }
+
+    private void js(String code) {
+        runOnUiThread(() -> web.evaluateJavascript(code, null));
+    }
+
+    private void toast(String t) {
+        runOnUiThread(() -> Toast.makeText(this, t, Toast.LENGTH_SHORT).show());
+    }
+
+    // ------------------------------------------------ JS ko'prigi
     private class Bridge {
         @JavascriptInterface
         public String load() {
-            return prefs.getString("data", "{\"classes\":[]}");
+            return loadData();
         }
 
         @JavascriptInterface
         public void save(String json) {
-            prefs.edit().putString("data", json).apply();
+            saveData(json);
         }
 
         @JavascriptInterface
@@ -68,9 +252,43 @@ public class MainActivity extends Activity {
         public void copy(String text) {
             runOnUiThread(() -> {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(ClipData.newPlainText("sinf", text));
-                Toast.makeText(MainActivity.this, "Nusxa olindi", Toast.LENGTH_SHORT).show();
+                ClipData clip = ClipData.newPlainText("sinf", text);
+                if (Build.VERSION.SDK_INT >= 24) {
+                    PersistableBundle extras = new PersistableBundle();
+                    extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                    clip.getDescription().setExtras(extras);
+                }
+                cm.setPrimaryClip(clip);
             });
+        }
+
+        @JavascriptInterface
+        public void exportBackup(String json) {
+            runOnUiThread(() -> {
+                pendingExport = json;
+                String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/json");
+                i.putExtra(Intent.EXTRA_TITLE, "sinf-parollar-zaxira-" + date + ".json");
+                startActivityForResult(i, REQ_EXPORT);
+            });
+        }
+
+        @JavascriptInterface
+        public void importBackup() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                startActivityForResult(i, REQ_IMPORT);
+            });
+        }
+
+        @JavascriptInterface
+        public void openUrl(String url) {
+            if (url == null || !url.startsWith("https://")) return;
+            runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))));
         }
     }
 }

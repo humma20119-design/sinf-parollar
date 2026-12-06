@@ -1,6 +1,14 @@
 package uz.sinf.parollar;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.net.Uri;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.widget.PopupMenu;
+import android.widget.Toast;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -13,7 +21,6 @@ import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -34,11 +41,16 @@ public class BrowserActivity extends Activity {
     private String login, pass;
     private int submits = 0;
     private boolean passDone = false;
+    private String startUrl;
+    private ValueCallback<Uri[]> fileCallback;
+    private static final int REQ_FILE = 21;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(Color.parseColor("#1F4D3A"));
         String url = getIntent().getStringExtra("url");
+        startUrl = url;
         String name = getIntent().getStringExtra("name");
         login = getIntent().getStringExtra("login");
         pass = getIntent().getStringExtra("pass");
@@ -64,15 +76,31 @@ public class BrowserActivity extends Activity {
         title.setPadding(dp(8), 0, dp(8), 0);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button fill = new Button(this);
-        fill.setText("To'ldirish");
-        fill.setOnClickListener(v -> { submits = 0; injectAutofill(true); });
-        bar.addView(fill);
+        TextView menu = barButton("⋮");
+        menu.setOnClickListener(v -> {
+            PopupMenu pm = new PopupMenu(this, v);
+            pm.getMenu().add(0, 1, 0, "Login va parolni to'ldirish");
+            pm.getMenu().add(0, 2, 1, "Loginni nusxalash");
+            pm.getMenu().add(0, 3, 2, "Parolni nusxalash");
+            pm.getMenu().add(0, 4, 3, "Sahifani yangilash");
+            pm.getMenu().add(0, 5, 4, "Boshidan ochish");
+            pm.setOnMenuItemClickListener(item -> {
+                switch (item.getItemId()) {
+                    case 1: submits = 0; injectAutofill(true); break;
+                    case 2: copy(login, "Login nusxalandi"); break;
+                    case 3: copy(pass, "Parol nusxalandi"); break;
+                    case 4: web.reload(); break;
+                    case 5: passDone = false; submits = 0; wipeSession(); web.loadUrl(startUrl); break;
+                }
+                return true;
+            });
+            pm.show();
+        });
+        bar.addView(menu, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
-        Button close = new Button(this);
-        close.setText("Yopish");
+        TextView close = barButton("✕");
         close.setOnClickListener(v -> finish());
-        bar.addView(close);
+        bar.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
@@ -96,11 +124,24 @@ public class BrowserActivity extends Activity {
                 if (!passDone) injectAutofill(false);
             }
         });
-        web.setWebChromeClient(new android.webkit.WebChromeClient() {
+        web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onProgressChanged(WebView view, int p) {
                 progress.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
                 progress.setProgress(p);
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = cb;
+                try {
+                    startActivityForResult(params.createIntent(), REQ_FILE);
+                } catch (Exception e) {
+                    fileCallback = null;
+                    return false;
+                }
+                return true;
             }
         });
 
@@ -110,6 +151,32 @@ public class BrowserActivity extends Activity {
         setContentView(root);
 
         web.loadUrl(url);
+    }
+
+    private TextView barButton(String text) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(22);
+        b.setGravity(Gravity.CENTER);
+        b.setClickable(true);
+        b.setBackgroundResource(android.R.drawable.list_selector_background);
+        return b;
+    }
+
+    private void copy(String text, String msg) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText("sinf", text));
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_FILE && fileCallback != null) {
+            fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            fileCallback = null;
+        }
     }
 
     private int dp(int v) {
