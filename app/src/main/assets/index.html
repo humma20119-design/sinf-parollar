@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sinf parollari</title>
+<style>
+/* VOICE: calm, practical teacher's tool
+   IDEA: a school class journal — green cover, ruled paper pages, red-pen accents
+   PICTURE: the working list itself; class cards look like journal spines
+   COLOUR and TYPE: journal green, paper white, red pen; Manrope
+   LAYOUT: one column, max 720px, big touch targets for a phone */
+:root{color-scheme:light dark;--bg:light-dark(#f4f1e8,#0f1a15);--paper:light-dark(#fffdf7,#16241d);--ink:light-dark(#1a2a22,#e8efe9);--mute:light-dark(#5d6b63,#9db0a5);--line:light-dark(#d9e3dc,#284034);--green:light-dark(#1f5a41,#3f9a70);--cover:#1f4d3a;--red:light-dark(#c63b26,#ff7a63)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+h1,h2{margin:0;line-height:1.1;text-wrap:balance}
+button,input,textarea{font:inherit;font-size:16px}
+.wrap{max-width:720px;margin:0 auto;padding:20px max(4vw,14px) 80px}
+.btn{min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+.btn.pri{background:var(--green);border-color:var(--green);color:#fff}
+.btn.red{color:var(--red)}
+.btn:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input,textarea{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)}
+label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:12px 0 4px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--cover);color:#fff;padding:18px max(4vw,14px)}
+.top .in{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.top h1{font-size:24px;font-weight:800;flex:1}
+.top .btn{background:transparent;color:#fff;border-color:#ffffff55;min-height:40px;padding:6px 12px}
+</style>
+<header class="top"><div class="in">
+  <h1>Sinf parollari</h1>
+</div></header>
+
+<style>
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px;background-image:repeating-linear-gradient(transparent 0 31px,var(--line) 31px 32px);background-position:0 12px}
+.lockbox{max-width:420px;margin:32px auto}
+.lockbox h2{font-size:28px;margin-bottom:6px}
+.lockbox p{color:var(--mute);margin:0 0 8px}
+.err{color:var(--red);font-weight:700;min-height:24px;margin:8px 0}
+</style>
+<main class="wrap">
+
+
+<style>
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.bar h2{font-size:30px;flex:1}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:12px}
+.cls{position:relative;text-align:left;border:0;border-radius:6px 14px 14px 6px;padding:18px 16px 18px 28px;background:var(--cover);color:#fff;cursor:pointer;min-height:110px;box-shadow:0 2px 0 #0003}
+.cls::before{content:"";position:absolute;left:10px;top:0;bottom:0;width:4px;background:#ffffff33}
+.cls b{display:block;font-size:24px;line-height:1.1}
+.cls span{opacity:.8;font-size:14px}
+.inline{display:flex;gap:8px;margin-bottom:16px}
+.inline input{flex:1}
+.empty{color:var(--mute);text-align:center;padding:28px 10px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:28px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+<section id="classesView">
+  <div class="bar"><h2>Sinflar</h2><button class="btn pri" id="newClsBtn" type="button">＋ Sinf yaratish</button></div>
+  <form class="inline hide" id="newClsForm">
+    <input id="newClsName" placeholder="Masalan: 4-A sinf" maxlength="40" required>
+    <button class="btn pri" type="submit">Saqlash</button>
+  </form>
+  <div class="grid" id="clsGrid"></div>
+  <div class="tools">
+    <button class="btn" id="backupBtn" type="button">Zaxira nusxa</button>
+    <button class="btn" id="restoreBtn" type="button">Zaxiradan tiklash</button>
+  </div>
+</section>
+
+<style>
+.back{background:none;border:0;color:var(--green);font-weight:700;padding:0;min-height:44px;cursor:pointer}
+.acc{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--red);border-radius:12px;padding:14px;margin-bottom:10px}
+.acc h3{margin:0;font-size:19px}
+.acc .meta{color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.acc .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.acc .row .go{flex:1 1 180px}
+.form{margin-bottom:18px}
+.pw{display:flex;gap:6px}.pw input{flex:1}
+.two{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+</style>
+<section id="classView" class="hide">
+  <button class="back" id="backBtn" type="button">← Sinflar</button>
+  <div class="bar">
+    <h2 id="clsTitle"></h2>
+    <button class="btn" id="renameBtn" type="button">Nomini o'zgartirish</button>
+    <button class="btn red" id="delClsBtn" type="button">Sinfni o'chirish</button>
+  </div>
+  <button class="btn pri" id="newAccBtn" type="button" style="width:100%;margin-bottom:14px">＋ Akkaunt qo'shish</button>
+  <form id="accForm" class="form card hide">
+    <label for="fName">O'quvchi ismi yoki nom</label>
+    <input id="fName" maxlength="60" required>
+    <label for="fUrl">Sayt manzili</label>
+    <input id="fUrl" inputmode="url" placeholder="masalan: kundalik.com" required>
+    <label for="fLogin">Login</label>
+    <input id="fLogin" autocomplete="off" required>
+    <label for="fPass">Parol</label>
+    <div class="pw"><input id="fPass" type="password" autocomplete="new-password" required>
+    <button class="btn" id="eye" type="button">Ko'rsat</button></div>
+    <div class="two"><button class="btn pri" type="submit">Saqlash</button>
+    <button class="btn" id="cancelAcc" type="button">Bekor qilish</button></div>
+  </form>
+  <div id="accList"></div>
+</section>
+</main>
+
+<style>
+.sheet{position:fixed;inset:auto 0 0 0;background:var(--paper);border-top:3px solid var(--green);padding:18px max(4vw,14px) 24px;box-shadow:0 -8px 30px #0004;z-index:20}
+.sheet .in{max-width:720px;margin:0 auto}
+.sheet h3{margin:0 0 4px;font-size:20px}
+.sheet p{margin:0 0 12px;color:var(--mute)}
+.sheet textarea{min-height:120px;font-size:13px;font-family:ui-monospace,monospace}
+.toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:700;z-index:30;transition:opacity .2s}
+</style>
+<div class="sheet hide" id="sheet"><div class="in" id="sheetBody"></div></div>
+<div class="toast hide" id="toast"></div>
+
+<script>
+{
+const KEY='sinf_data_v1';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let data={classes:[]}, curCls=null, editId=null;
+try{const d=JSON.parse(Android.load());if(d&&Array.isArray(d.classes))data=d}catch(e){}
+
+function save(){try{Android.save(JSON.stringify(data))}catch(e){toast('Saqlab bo\'lmadi!')}}
+function toast(t){const el=$('toast');el.textContent=t;el.classList.remove('hide');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.add('hide'),2200)}
+async function copy(t,msg){try{Android.copy(t);return}catch(e){}
+  try{await navigator.clipboard.writeText(t);toast(msg)}
+  catch(e){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();
+    let ok=false;try{ok=document.execCommand('copy')}catch(_){}a.remove();toast(ok?msg:'Nusxa olinmadi')}
+}
+const uid=()=>Math.random().toString(36).slice(2,10);
+function normUrl(u){u=u.trim();if(!/^https?:\/\//i.test(u))u='https://'+u;try{const x=new URL(u);return x.hostname.includes('.')?x.href:''}catch(e){return ''}}
+const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return u}};
+
+function show(v){for(const id of ['classesView','classView'])$(id).classList.toggle('hide',id!==v);closeSheet();scrollTo(0,0)}
+
+function renderClasses(){
+  $('clsGrid').innerHTML=data.classes.length?data.classes.map(c=>
+    `<button class="cls" type="button" data-id="${esc(c.id)}"><b>${esc(c.name)}</b><span>${c.accounts.length} ta akkaunt</span></button>`).join('')
+    :'<div class="empty" style="grid-column:1/-1">Hali sinf yo\'q. «Sinf yaratish» tugmasini bosing.</div>';
+  show('classesView');
+}
+$('clsGrid').onclick=e=>{const b=e.target.closest('.cls');if(b){curCls=data.classes.find(c=>c.id===b.dataset.id);renderClass()}};
+$('newClsBtn').onclick=()=>{$('newClsForm').classList.toggle('hide');$('newClsName').focus()};
+$('newClsForm').addEventListener('submit',e=>{
+  e.preventDefault();const n=$('newClsName').value.trim();if(!n)return;
+  data.classes.push({id:uid(),name:n,accounts:[]});$('newClsName').value='';$('newClsForm').classList.add('hide');
+  save();renderClasses();toast('Sinf yaratildi');
+});
+
+function renderClass(){
+  $('clsTitle').textContent=curCls.name;closeForm();
+  const a=curCls.accounts;
+  $('accList').innerHTML=a.length?a.map(x=>`<div class="acc" data-id="${esc(x.id)}">
+    <h3>${esc(x.name)}</h3><div class="meta">${esc(host(x.url))} · ${esc(x.login)}</div>
+    <div class="row">
+      <button class="btn pri go" type="button" data-act="go">Akkauntga kirish</button>
+      <button class="btn" type="button" data-act="pass">Parol</button>
+      <button class="btn" type="button" data-act="edit">Tahrirlash</button>
+      <button class="btn red" type="button" data-act="del">O'chirish</button>
+    </div></div>`).join('')
+    :'<div class="empty">Bu sinfda hali akkaunt yo\'q.</div>';
+  show('classView');
+}
+$('backBtn').onclick=renderClasses;
+$('accList').addEventListener('click',e=>{
+  const t=e.target.closest('[data-act]');if(!t)return;
+  const x=curCls.accounts.find(a=>a.id===t.closest('.acc').dataset.id);
+  const act=t.dataset.act;
+  if(act==='go')Android.open(x.url,x.login,x.pass,x.name);
+  else if(act==='pass')copy(x.pass,'Parol nusxalandi');
+  else if(act==='edit')openForm(x);
+  else if(act==='del'){
+    if(t.dataset.sure){curCls.accounts=curCls.accounts.filter(a=>a!==x);save();renderClass();toast('O\'chirildi')}
+    else{t.dataset.sure=1;t.textContent='Aniqmi? Yana bosing';setTimeout(()=>{if(t.isConnected){delete t.dataset.sure;t.textContent='O\'chirish'}},3000)}
+  }
+});
+function loginSheet(x){
+  $('sheetBody').innerHTML=`<h3>${esc(x.name)}</h3>
+    <p>Login nusxalandi. Saytda login maydoniga qo'ying, keyin parolni nusxalang.</p>
+    <div class="two"><button class="btn pri" id="sPass" type="button">Parolni nusxalash</button>
+    <button class="btn" id="sLogin" type="button">Loginni nusxalash</button>
+    <button class="btn" id="sClose" type="button">Yopish</button></div>`;
+  $('sheet').classList.remove('hide');
+  $('sPass').onclick=()=>copy(x.pass,'Parol nusxalandi');
+  $('sLogin').onclick=()=>copy(x.login,'Login nusxalandi');
+  $('sClose').onclick=closeSheet;
+}
+function closeSheet(){$('sheet').classList.add('hide');$('sheetBody').innerHTML=''}
+
+function openForm(x){
+  editId=x?x.id:null;
+  $('fName').value=x?x.name:'';$('fUrl').value=x?x.url:(curCls.accounts.at(-1)?.url||'');
+  $('fLogin').value=x?x.login:'';$('fPass').value=x?x.pass:'';$('fPass').type='password';$('eye').textContent='Ko\'rsat';
+  $('accForm').classList.remove('hide');$('newAccBtn').classList.add('hide');$('fName').focus();
+}
+function closeForm(){$('accForm').classList.add('hide');$('newAccBtn').classList.remove('hide');editId=null}
+$('newAccBtn').onclick=()=>openForm(null);
+$('cancelAcc').onclick=closeForm;
+$('eye').onclick=()=>{const p=$('fPass');p.type=p.type==='password'?'text':'password';$('eye').textContent=p.type==='password'?'Ko\'rsat':'Yashir'};
+$('accForm').addEventListener('submit',e=>{
+  e.preventDefault();const url=normUrl($('fUrl').value);
+  if(!url){toast('Sayt manzili noto\'g\'ri');return}
+  const rec={name:$('fName').value.trim(),url,login:$('fLogin').value.trim(),pass:$('fPass').value};
+  if(editId)Object.assign(curCls.accounts.find(a=>a.id===editId),rec);
+  else curCls.accounts.push({id:uid(),...rec});
+  save();renderClass();toast('Saqlandi');
+});
+$('renameBtn').onclick=()=>{
+  $('sheetBody').innerHTML=`<h3>Sinf nomi</h3><input id="rn" maxlength="40" value="${esc(curCls.name)}">
+    <div class="two"><button class="btn pri" id="rnOk" type="button">Saqlash</button><button class="btn" id="rnNo" type="button">Bekor qilish</button></div>`;
+  $('sheet').classList.remove('hide');
+  $('rnOk').onclick=()=>{const n=$('rn').value.trim();if(n){curCls.name=n;save();renderClass()}};
+  $('rnNo').onclick=closeSheet;
+};
+$('delClsBtn').onclick=e=>{
+  const t=e.currentTarget;
+  if(t.dataset.sure){data.classes=data.classes.filter(c=>c!==curCls);save();renderClasses();toast('Sinf o\'chirildi')}
+  else{t.dataset.sure=1;t.textContent=`Aniqmi? ${curCls.accounts.length} ta akkaunt ham o'chadi`;
+    setTimeout(()=>{delete t.dataset.sure;t.textContent='Sinfni o\'chirish'},3500)}
+};
+
+$('backupBtn').onclick=()=>{
+  const txt=JSON.stringify(data);
+  $('sheetBody').innerHTML=`<h3>Zaxira nusxa</h3><p>Nusxa olib, Telegram «Saqlangan xabarlar»ga saqlang. Ichida parollar ochiq yozilgan — hech kimga yubormang.</p>
+    <textarea id="bk" readonly>${esc(txt)}</textarea>
+    <div class="two"><button class="btn pri" id="bkCopy" type="button">Nusxa olish</button><button class="btn" id="bkClose" type="button">Yopish</button></div>`;
+  $('sheet').classList.remove('hide');
+  $('bkCopy').onclick=()=>copy(txt,'Zaxira nusxalandi');$('bkClose').onclick=closeSheet;
+};
+$('restoreBtn').onclick=()=>{
+  $('sheetBody').innerHTML=`<h3>Zaxiradan tiklash</h3><p>Zaxira matnini qo'ying. Hozirgi ma'lumotlar almashtiriladi.</p>
+    <textarea id="rs"></textarea><div class="err" id="rsErr"></div>
+    <div class="two"><button class="btn pri" id="rsOk" type="button">Tiklash</button><button class="btn" id="rsNo" type="button">Bekor qilish</button></div>`;
+  $('sheet').classList.remove('hide');$('rsNo').onclick=closeSheet;
+  $('rsOk').onclick=()=>{
+    try{const d=JSON.parse($('rs').value.trim());if(!Array.isArray(d.classes))throw 0;
+      data=d;save();renderClasses();toast('Tiklandi')}
+    catch(err){$('rsErr').textContent='Zaxira matni noto\'g\'ri'}
+  };
+};
+
+renderClasses();
+window.goBack=()=>{if(!$('sheet').classList.contains('hide')){closeSheet();return true}if(!$('classView').classList.contains('hide')){renderClasses();return true}return false};
+}
+</script>
+</body>
+</html>
