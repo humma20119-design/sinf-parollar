@@ -18,6 +18,10 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.TextView;
@@ -60,6 +64,7 @@ public class GridActivity extends Activity {
         SwipeRefreshLayout swipe;
         volatile boolean innerTop = true;
         int submits = 0;
+        int errors = 0;
         boolean sawLogin = false;   // shu oynachada kirish bo'ldi (yoki avval kirilgan)
         boolean ready = false;      // to'liq kirildi
         long nextAt = 0;            // keyingi avto-yangilash vaqti
@@ -274,27 +279,87 @@ public class GridActivity extends Activity {
         more.setOnClickListener(v -> showTileMenu(v, t));
         head.addView(more, new LinearLayout.LayoutParams(dp(36), dp(32)));
 
-        t.web = new WebView(this);
-        WebViewCompat.setProfile(t.web, profileName(a));
-        WebSettings s = t.web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(true);
-        s.setBuiltInZoomControls(true);
-        s.setDisplayZoomControls(false);
-        s.setSaveFormData(false);
-        t.web.addJavascriptInterface(new TileBridge(t), "SinfBridge");
+        // Pastga tortib yangilash
+        t.swipe = new SwipeRefreshLayout(this);
+        t.swipe.setColorSchemeColors(Color.parseColor(GREEN), Color.parseColor("#C63B26"));
+        t.swipe.setOnChildScrollUpCallback((parent, child) ->
+                t.web == null || !t.innerTop || t.web.getScrollY() > 0 || t.web.canScrollVertically(-1));
+        t.swipe.setOnRefreshListener(() -> {
+            t.nextAt = 0;
+            if (t.web != null) t.web.reload();
+        });
+
+        t.box.addView(head);
+        t.box.addView(t.swipe, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         t.sawLogin = loggedIn.contains(a.id);
-        t.web.setOnTouchListener((v, e) -> {
+        attachWeb(t, a.url);
+        return t;
+    }
+
+    /** Oynachaga yangi WebView yaratib ulaydi (qulagan bo'lsa qayta tiklash uchun ham). */
+    private void attachWeb(Tile t, String url) {
+        Acc a = t.acc;
+        WebView w = new WebView(this);
+        WebViewCompat.setProfile(w, profileName(a));
+        Web.tune(w);
+        w.getSettings().setBlockNetworkImage(lightMode());
+        w.addJavascriptInterface(new TileBridge(t), "SinfBridge");
+        w.setOnTouchListener((v, e) -> {
             t.lastTouch = SystemClock.elapsedRealtime();
             return false;
         });
-        t.web.setWebViewClient(new WebViewClient() {
+        w.setDownloadListener((dUrl, ua, cd, mime, len) -> {
+            try {
+                Web.download(this, ProfileStore.getInstance().getOrCreateProfile(profileName(a)).getCookieManager(),
+                        dUrl, ua, cd, mime);
+            } catch (Exception e) {
+                Toast.makeText(this, "Bu faylni yuklab bo'lmadi", Toast.LENGTH_SHORT).show();
+            }
+        });
+        w.setWebViewClient(new WebViewClient() {
             @Override
-            public void onPageFinished(WebView view, String url) {
-                if (!t.alive) return;
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                return Web.handleScheme(GridActivity.this, req.getUrl());
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                if (!req.isForMainFrame() || !t.alive) return;
+                String failing = req.getUrl().toString();
+                if (Web.isInternal(failing)) return;
+                t.errors++;
+                Web.showError(view, failing, String.valueOf(err.getDescription()), t.errors);
+                if (t.errors <= Web.MAX_RETRIES) {
+                    handler.postDelayed(() -> {
+                        if (t.alive && t.web == view) view.loadUrl(failing);
+                    }, 2500L * t.errors);
+                }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Sahifa jarayoni qulasa (masalan, xotira yetmasa) — faqat shu oynachani qayta tiklaymiz
+                if (t.web == view) {
+                    t.swipe.removeView(view);
+                    t.web = null;
+                    view.destroy();
+                    if (t.alive) {
+                        handler.postDelayed(() -> {
+                            if (t.alive && t.web == null) attachWeb(t, t.acc.url);
+                        }, 800);
+                    }
+                } else {
+                    view.destroy();
+                }
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String u) {
+                if (!t.alive || t.web != view) return;
                 t.swipe.setRefreshing(false);
+                if (Web.isInternal(u)) return;
+                t.errors = 0;
                 t.innerTop = true;
                 view.evaluateJavascript(Autofill.TOP_WATCH, null);
                 if (!loggedIn.contains(a.id)) {
@@ -305,22 +370,13 @@ public class GridActivity extends Activity {
                 }
             }
         });
+        t.web = w;
+        t.swipe.addView(w, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        w.loadUrl(url);
+    }
 
-        // Pastga tortib yangilash
-        t.swipe = new SwipeRefreshLayout(this);
-        t.swipe.setColorSchemeColors(Color.parseColor(GREEN), Color.parseColor("#C63B26"));
-        t.swipe.setOnChildScrollUpCallback((parent, child) ->
-                !t.innerTop || t.web.getScrollY() > 0 || t.web.canScrollVertically(-1));
-        t.swipe.setOnRefreshListener(() -> {
-            t.nextAt = 0;
-            t.web.reload();
-        });
-        t.swipe.addView(t.web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        t.box.addView(head);
-        t.box.addView(t.swipe, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        t.web.loadUrl(a.url);
-        return t;
+    private boolean lightMode() {
+        return getSharedPreferences("sinf_data", MODE_PRIVATE).getBoolean("grid_light", false);
     }
 
     private void setStatus(Tile t) {
@@ -347,7 +403,7 @@ public class GridActivity extends Activity {
 
     /** Kirgandan keyin sahifada hali ham parol maydoni bo'lsa — kirish muvaffaqiyatsiz. */
     private void verify(Tile t) {
-        if (!t.alive) return;
+        if (!t.alive || t.web == null) return;
         t.web.evaluateJavascript("(function(){var p=document.querySelectorAll('input[type=password]');" +
                 "for(var i=0;i<p.length;i++){var r=p[i].getBoundingClientRect();if(r.width>0&&r.height>0)return true;}return false;})()",
                 v -> {
@@ -386,7 +442,7 @@ public class GridActivity extends Activity {
             if (t.nextAt <= now) {
                 t.nextAt = 0;
                 if (AutoRefresh.mode(this) == AutoRefresh.ONCE) onceDone.add(t.acc.id);
-                t.web.reload();
+                if (t.web != null) t.web.reload();
             }
             setStatus(t);
         }
@@ -394,7 +450,8 @@ public class GridActivity extends Activity {
 
     private void fill(Tile t, boolean manual) {
         if (manual) t.submits = 0;
-        t.web.evaluateJavascript(Autofill.build(t.acc.login, t.acc.pass, t.submits < 2, manual), null);
+        if (t.web == null) return;
+        t.web.evaluateJavascript(Autofill.build(this, t.acc.login, t.acc.pass, t.submits < 2, manual), null);
     }
 
     private class TileBridge {
@@ -471,6 +528,7 @@ public class GridActivity extends Activity {
             runPages = pageCount();
         }
         running = true;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         showPage(0);
         updateRunTitle();
         Toast.makeText(this, "Navbat bilan kiritish boshlandi", Toast.LENGTH_SHORT).show();
@@ -522,6 +580,7 @@ public class GridActivity extends Activity {
 
     private void finishRun() {
         running = false;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         updateRunTitle();
         StringBuilder sb = new StringBuilder();
         int ok = okCount(), failed = 0;
@@ -545,6 +604,7 @@ public class GridActivity extends Activity {
 
     // ------------------------------------------------ menyular
     private void showTileMenu(View anchor, Tile t) {
+        if (t.web == null) return;
         PopupMenu pm = new PopupMenu(this, anchor);
         pm.getMenu().add(0, 1, 0, expanded == t ? "Kichraytirish" : "Kattalashtirish");
         pm.getMenu().add(0, 2, 1, "Login va parolni to'ldirish");
@@ -585,6 +645,7 @@ public class GridActivity extends Activity {
         pm.getMenu().add(0, 4, 1, "Ekranda 4 ta");
         pm.getMenu().add(0, 6, 2, "Ekranda 6 ta");
         pm.getMenu().add(0, 10, 3, "Hammasini yangilash");
+        pm.getMenu().add(0, 30, 3, "Yengil rejim (rasmsiz, tezroq)").setCheckable(true).setChecked(lightMode());
         AutoRefresh.addSubMenu(this, pm.getMenu(), 4);
         pm.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
@@ -598,12 +659,23 @@ public class GridActivity extends Activity {
             } else if (id == 20) {
                 if (running) {
                     running = false;
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                     updateRunTitle();
                 } else {
                     startRun(false);
                 }
+            } else if (id == 30) {
+                boolean light = !lightMode();
+                getSharedPreferences("sinf_data", MODE_PRIVATE).edit().putBoolean("grid_light", light).apply();
+                for (Tile t : tiles) {
+                    if (t.web == null) continue;
+                    t.web.getSettings().setBlockNetworkImage(light);
+                    if (!light) t.web.reload();
+                }
+                Toast.makeText(this, light ? "Yengil rejim yoqildi: rasmlar yuklanmaydi" : "Rasmlar yana ko'rsatiladi",
+                        Toast.LENGTH_SHORT).show();
             } else if (id == 10) {
-                for (Tile t : tiles) t.web.reload();
+                for (Tile t : tiles) if (t.web != null) t.web.reload();
             } else {
                 int first = page * perPage;
                 perPage = id;
@@ -643,10 +715,33 @@ public class GridActivity extends Activity {
         for (Tile t : tiles) {
             t.alive = false;
             t.header = null;
-            t.web.stopLoading();
-            t.web.destroy();
+            if (t.web != null) {
+                t.web.stopLoading();
+                t.web.destroy();
+                t.web = null;
+            }
         }
         tiles.clear();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // Navbat bilan kiritish ketayotgan bo'lsa, fonda ham davom etadi; aks holda batareyani tejaymiz
+        if (!running) {
+            handler.removeCallbacks(ticker);
+            for (Tile t : tiles) if (t.web != null) t.web.onPause();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        for (Tile t : tiles) if (t.web != null) t.web.onResume();
+        if (!accounts.isEmpty()) {
+            handler.removeCallbacks(ticker);
+            handler.postDelayed(ticker, 1000);
+        }
     }
 
     @Override

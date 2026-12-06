@@ -1,0 +1,126 @@
+package uz.sinf.parollar;
+
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Environment;
+import android.text.TextUtils;
+import android.webkit.CookieManager;
+import android.webkit.URLUtil;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.widget.Toast;
+
+/** WebView'lar uchun umumiy sozlash va yordamchi funksiyalar. */
+final class Web {
+    static final int MAX_RETRIES = 3;
+
+    private Web() {}
+
+    /** Tezlik va moslik uchun umumiy sozlamalar. */
+    static void tune(WebView w) {
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setSaveFormData(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        // Ba'zi saytlar «WebView» belgisini ko'rib ishlamay qoladi — oddiy Chrome sifatida ko'rinamiz
+        String ua = s.getUserAgentString();
+        if (ua != null) s.setUserAgentString(ua.replace("; wv)", ")").replace(" Version/4.0", ""));
+        w.setScrollBarStyle(WebView.SCROLLBARS_INSIDE_OVERLAY);
+    }
+
+    /** Ilova o'zi ochadigan sahifami (xato sahifasi va h.k.). */
+    static boolean isInternal(String url) {
+        return url == null || url.startsWith("about:") || url.startsWith("data:");
+    }
+
+    /** http/https bo'lmagan havolalarni (tel:, mailto:, intent:, tg:) tegishli ilovaga uzatadi. */
+    static boolean handleScheme(Activity a, Uri uri) {
+        String scheme = uri.getScheme();
+        if (scheme == null) return false;
+        scheme = scheme.toLowerCase();
+        if (scheme.equals("http") || scheme.equals("https") || scheme.equals("about")
+                || scheme.equals("data") || scheme.equals("blob") || scheme.equals("javascript")) {
+            return false;
+        }
+        try {
+            Intent i;
+            if (scheme.equals("intent")) {
+                i = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME);
+                i.addCategory(Intent.CATEGORY_BROWSABLE);
+                i.setComponent(null);
+                i.setSelector(null);
+                try {
+                    a.startActivity(i);
+                } catch (ActivityNotFoundException e) {
+                    String fb = i.getStringExtra("browser_fallback_url");
+                    if (fb != null && fb.startsWith("http")) return false;
+                    Toast.makeText(a, "Bu havolani ochadigan ilova topilmadi", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
+            i = new Intent(Intent.ACTION_VIEW, uri);
+            a.startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(a, "Bu havolani ochadigan ilova topilmadi", Toast.LENGTH_SHORT).show();
+        }
+        return true;
+    }
+
+    /** Fayl yuklab olish (cookie bilan, ya'ni kirgan akkaunt nomidan). */
+    static void download(Activity a, CookieManager cm, String url, String userAgent,
+                         String contentDisposition, String mime) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            Toast.makeText(a, "Bu faylni yuklab bo'lmadi", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            String name = URLUtil.guessFileName(url, contentDisposition, mime);
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+            String cookie = cm.getCookie(url);
+            if (!TextUtils.isEmpty(cookie)) r.addRequestHeader("Cookie", cookie);
+            if (!TextUtils.isEmpty(userAgent)) r.addRequestHeader("User-Agent", userAgent);
+            if (!TextUtils.isEmpty(mime)) r.setMimeType(mime);
+            r.setTitle(name);
+            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+            DownloadManager dm = (DownloadManager) a.getSystemService(Context.DOWNLOAD_SERVICE);
+            dm.enqueue(r);
+            Toast.makeText(a, "Yuklab olinmoqda: " + name, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            try {
+                a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception ignored) {
+                Toast.makeText(a, "Bu faylni yuklab bo'lmadi", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    /** Tushunarli xato sahifasi. */
+    static void showError(WebView w, String failingUrl, String desc, int attempt) {
+        boolean retrying = attempt <= MAX_RETRIES;
+        String safeUrl = failingUrl == null ? "" : TextUtils.htmlEncode(failingUrl);
+        String html = "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                + "<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:28px 20px;background:#f4f1e8;color:#1a2a22}"
+                + "h2{margin:0 0 8px;font-size:21px}p{color:#5d6b63;margin:0 0 18px}"
+                + "a{display:inline-block;background:#1f5a41;color:#fff;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:12px}"
+                + "small{display:block;margin-top:18px;color:#8a978f;word-break:break-all}</style></head><body>"
+                + "<h2>Sahifa ochilmadi</h2>"
+                + "<p>" + (retrying ? "Internet yoki sayt bilan muammo. Qayta urinilmoqda (" + attempt + "/" + MAX_RETRIES + ")…"
+                : "Internetni tekshiring yoki birozdan keyin qayta urinib ko'ring.") + "</p>"
+                + "<a href='" + safeUrl + "'>Qayta urinish</a>"
+                + "<small>" + TextUtils.htmlEncode(desc == null ? "" : desc) + "</small></body></html>";
+        w.loadDataWithBaseURL("about:blank", html, "text/html", "utf-8", null);
+    }
+}

@@ -19,6 +19,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.RenderProcessGoneDetail;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -32,7 +33,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 import javax.crypto.Cipher;
@@ -65,6 +69,14 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 checkUpdate();
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Ekran jarayoni qulasa, ilova yopilmasin — oynani qayta yaratamiz
+                view.destroy();
+                recreate();
+                return true;
             }
         });
         web.addJavascriptInterface(new Bridge(), "Android");
@@ -130,12 +142,37 @@ public class MainActivity extends Activity {
     }
 
     private synchronized void saveData(String json) {
+        snapshotBeforeChange();
         try {
             prefs.edit().putString("data_enc", encrypt(json)).remove("data").commit();
         } catch (Exception e) {
             // Keystore ishlamasa, ma'lumot yo'qolmasin
             prefs.edit().putString("data", json).commit();
         }
+    }
+
+    // ------------------------------------------------ avtomatik nusxalar (7 kun)
+    private static final String SNAP = "snap_";
+
+    /** Har kuni birinchi o'zgarishdan oldingi holatni saqlab qo'yadi. */
+    private void snapshotBeforeChange() {
+        String cur = prefs.getString("data_enc", null);
+        if (cur == null) return;
+        String today = SNAP + new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+        if (prefs.contains(today)) return;
+        SharedPreferences.Editor ed = prefs.edit().putString(today, cur);
+        List<String> keys = snapshotKeys();
+        keys.add(today);
+        Collections.sort(keys);
+        while (keys.size() > 7) ed.remove(keys.remove(0));
+        ed.commit();
+    }
+
+    private List<String> snapshotKeys() {
+        List<String> keys = new ArrayList<>();
+        for (String k : prefs.getAll().keySet()) if (k.startsWith(SNAP)) keys.add(k);
+        Collections.sort(keys);
+        return keys;
     }
 
     // ------------------------------------------------ zaxira fayllar
@@ -170,13 +207,6 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------ yangilanish
-    private long versionCode() {
-        try {
-            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-            return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
-        } catch (Exception e) {
-            return 0;
-        }
     }
 
     private void checkUpdate() {
@@ -197,7 +227,7 @@ public class MainActivity extends Activity {
                 JSONObject rel = new JSONObject(bo.toString("UTF-8"));
                 String tag = rel.optString("tag_name", "");
                 long latest = Long.parseLong(tag.replaceAll("[^0-9]", ""));
-                if (latest <= versionCode()) return;
+                if (latest <= BuildInfo.code(MainActivity.this)) return;
                 JSONArray assets = rel.optJSONArray("assets");
                 String url = rel.optString("html_url");
                 if (assets != null) {
@@ -303,6 +333,58 @@ public class MainActivity extends Activity {
                 i.setType("*/*");
                 startActivityForResult(i, REQ_IMPORT);
             });
+        }
+
+        @JavascriptInterface
+        public String snapshots() {
+            JSONArray out = new JSONArray();
+            List<String> keys = snapshotKeys();
+            for (int i = keys.size() - 1; i >= 0; i--) {
+                String k = keys.get(i);
+                try {
+                    JSONObject d = new JSONObject(decrypt(prefs.getString(k, "")));
+                    JSONArray cls = d.optJSONArray("classes");
+                    int accs = 0;
+                    if (cls != null) for (int j = 0; j < cls.length(); j++) {
+                        JSONArray a = cls.getJSONObject(j).optJSONArray("accounts");
+                        if (a != null) accs += a.length();
+                    }
+                    String day = k.substring(SNAP.length());
+                    out.put(new JSONObject()
+                            .put("key", k)
+                            .put("date", day.substring(6, 8) + "." + day.substring(4, 6) + "." + day.substring(0, 4))
+                            .put("classes", cls == null ? 0 : cls.length())
+                            .put("accounts", accs));
+                } catch (Exception ignored) {
+                }
+            }
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public void restoreSnapshot(String key) {
+            if (key == null || !key.startsWith(SNAP)) return;
+            try {
+                String text = decrypt(prefs.getString(key, ""));
+                js("window.onImport && window.onImport(" + JSONObject.quote(text) + ")");
+            } catch (Exception e) {
+                toast("Nusxani ochib bo'lmadi");
+            }
+        }
+
+        @JavascriptInterface
+        public String lastCrash() {
+            return prefs.getString("last_crash", "");
+        }
+
+        @JavascriptInterface
+        public void clearCrash() {
+            prefs.edit().remove("last_crash").apply();
+        }
+
+        @JavascriptInterface
+        public String version() {
+            return BuildInfo.version(MainActivity.this);
         }
 
         @JavascriptInterface

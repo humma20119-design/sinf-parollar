@@ -24,6 +24,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -49,6 +52,8 @@ public class BrowserActivity extends Activity {
     private int submits = 0;
     private boolean passDone = false;
     private String startUrl, name;
+    private int errors = 0;
+    private boolean restarting = false;
     private TextView title;
     private boolean ready = false, onceDone = false;
     private long nextAt = 0, lastTouch = 0;
@@ -132,22 +137,51 @@ public class BrowserActivity extends Activity {
         progress.setMax(100);
 
         web = new WebView(this);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
-        s.setBuiltInZoomControls(true);
-        s.setDisplayZoomControls(false);
-        s.setSaveFormData(false);
+        Web.tune(web);
+        web.setDownloadListener((dUrl, ua, cd, mime, len) ->
+                Web.download(this, CookieManager.getInstance(), dUrl, ua, cd, mime));
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.addJavascriptInterface(new Bridge(), "SinfBridge");
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                return Web.handleScheme(BrowserActivity.this, req.getUrl());
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                if (!req.isForMainFrame()) return;
+                String failing = req.getUrl().toString();
+                if (Web.isInternal(failing)) return;
+                errors++;
+                Web.showError(view, failing, String.valueOf(err.getDescription()), errors);
+                if (errors <= Web.MAX_RETRIES) {
+                    handler.postDelayed(() -> {
+                        if (!isFinishing()) view.loadUrl(failing);
+                    }, 2500L * errors);
+                }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Sahifa jarayoni qulasa, ilova yopilmasin — oynani qayta ochamiz
+                Toast.makeText(BrowserActivity.this, "Sahifa qayta ochilmoqda…", Toast.LENGTH_SHORT).show();
+                if (swipe != null) swipe.removeView(view);
+                view.destroy();
+                web = null;
+                restarting = true;
+                startActivity(getIntent());
+                finish();
+                return true;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String u) {
                 progress.setVisibility(View.GONE);
                 swipe.setRefreshing(false);
+                if (Web.isInternal(u)) return;
+                errors = 0;
                 innerTop = true;
                 view.evaluateJavascript(Autofill.TOP_WATCH, null);
                 if (!passDone) injectAutofill(false);
@@ -216,7 +250,7 @@ public class BrowserActivity extends Activity {
     }
 
     private void tick() {
-        if (nextAt <= 0) return;
+        if (nextAt <= 0 || web == null) return;
         long now = SystemClock.elapsedRealtime();
         if (now - lastTouch < 8000) nextAt = Math.max(nextAt, now + 1000);
         if (nextAt <= now) {
@@ -283,11 +317,7 @@ public class BrowserActivity extends Activity {
     private void injectAutofill(boolean manual) {
         if (login == null || pass == null) return;
         boolean allowSubmit = submits < MAX_AUTO_SUBMITS;
-        String js = Autofill.SCRIPT
-                .replace("__LOGIN__", JSONObject.quote(login))
-                .replace("__PASS__", JSONObject.quote(pass))
-                .replace("__SUBMIT__", allowSubmit ? "true" : "false")
-                .replace("__MANUAL__", manual ? "true" : "false");
+        String js = Autofill.build(this, login, pass, allowSubmit, manual);
         web.evaluateJavascript(js, null);
     }
 
@@ -315,16 +345,28 @@ public class BrowserActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (web != null) web.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
+    }
+
+    @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
+        if (web != null && web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }
 
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        wipeSession();
-        web.destroy();
+        if (!restarting) wipeSession();
+        if (web != null) web.destroy();
         super.onDestroy();
     }
 

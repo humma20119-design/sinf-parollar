@@ -108,7 +108,7 @@ label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:14px
 const A=window.Android||{
   load:()=>localStorage.getItem('sinf_test')||'{"classes":[]}',save:j=>localStorage.setItem('sinf_test',j),
   open:(u,l,p,n)=>console.log('open',u,l,n),openGrid:(j,t)=>console.log('grid',t,j),openGridAuto:(j,t)=>console.log('auto',t,j),copy:t=>navigator.clipboard&&navigator.clipboard.writeText(t),
-  exportBackup:j=>console.log('export',j.length),importBackup:()=>{},openUrl:u=>console.log(u)};
+  exportBackup:j=>console.log('export',j.length),snapshots:()=>'[{"key":"snap_20261205","date":"05.12.2026","classes":2,"accounts":30}]',restoreSnapshot:k=>console.log(k),lastCrash:()=>'',clearCrash:()=>{},version:()=>'test',importBackup:()=>{},openUrl:u=>console.log(u)};
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -269,10 +269,12 @@ $('menuBtn').onclick=()=>{
   const total=data.classes.reduce((s,c)=>s+c.accounts.length,0);
   openSheet(`<h3>Menyu</h3><p class="hint">${data.classes.length} ta sinf, ${total} ta akkaunt</p><div class="menu">
     <button class="btn" id="mExp" type="button">Zaxira faylga saqlash</button>
-    <button class="btn" id="mImp" type="button">Zaxira fayldan tiklash</button></div>
-    <p class="hint" style="margin-top:14px">Zaxira faylda parollar ochiq yoziladi — uni hech kimga yubormang. Telefonni almashtirsangiz yoki ilovani qayta o'rnatsangiz, shu fayl orqali tiklaysiz.</p>`);
+    <button class="btn" id="mImp" type="button">Zaxira fayldan tiklash</button>
+    <button class="btn" id="mSnap" type="button">Avtomatik nusxalar (oxirgi 7 kun)</button></div>
+    <p class="hint" style="margin-top:14px">Versiya ${esc(A.version?A.version():'')}. Zaxira faylda parollar ochiq yoziladi — uni hech kimga yubormang. Telefonni almashtirsangiz yoki ilovani qayta o'rnatsangiz, shu fayl orqali tiklaysiz.</p>`);
   $('mExp').onclick=()=>{closeSheet();A.exportBackup(JSON.stringify({app:'sinf-parollar',v:2,date:new Date().toLocaleString(),...data},null,1))};
   $('mImp').onclick=()=>{closeSheet();A.importBackup()};
+  $('mSnap').onclick=showSnapshots;
 };
 window.onImport=txt=>{
   let d;try{d=JSON.parse(txt);if(!Array.isArray(d.classes))throw 0}catch(e){toast('Bu zaxira fayl emas');return}
@@ -283,6 +285,22 @@ window.onImport=txt=>{
   $('iAdd').onclick=()=>{data.classes.push(...d.classes.map(clean));save();closeSheet();renderClasses();toast('Tiklandi')};
   sureBtn($('iRep'),'Aniqmi? Hozirgi ma\'lumot o\'chadi',()=>{data={classes:d.classes.map(clean)};save();closeSheet();renderClasses();toast('Tiklandi')});
 };
+function showSnapshots(){
+  let list=[];try{list=JSON.parse(A.snapshots?A.snapshots():'[]')}catch(e){}
+  openSheet(`<h3>Avtomatik nusxalar</h3>
+    <p class="hint">Ilova har kuni birinchi o'zgarishdan oldingi holatni o'zi saqlab qo'yadi. Biror narsani adashib o'chirib qo'ysangiz, shu yerdan qaytarasiz.</p>
+    <div class="menu">${list.length?list.map(x=>`<button class="btn" type="button" data-k="${esc(x.key)}">${esc(x.date)} — ${x.classes} ta sinf, ${x.accounts} ta akkaunt</button>`).join(''):'<p class="hint">Hali nusxa yo\'q. Ertadan boshlab paydo bo\'ladi.</p>'}</div>`);
+  $('sheet').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{closeSheet();A.restoreSnapshot(b.dataset.k)});
+}
+function showCrash(){
+  let c='';try{c=A.lastCrash?A.lastCrash():''}catch(e){}
+  if(!c)return;
+  openSheet(`<h3>Ilova oldingi safar xato bilan yopilgan</h3>
+    <p class="hint">Ma'lumotlaringiz joyida. Xatoni tuzatishim uchun matnni nusxalab, menga yuboring.</p>
+    <div class="row"><button class="btn pri" id="crCopy" type="button">Xato matnini nusxalash</button><button class="btn" id="crNo" type="button">Yopish</button></div>`);
+  $('crCopy').onclick=()=>{copy(c,'Nusxalandi');A.clearCrash();closeSheet()};
+  $('crNo').onclick=()=>{A.clearCrash();closeSheet()};
+}
 window.onExported=ok=>toast(ok?'Zaxira saqlandi':'Saqlanmadi');
 
 /* ---- yangilanish ---- */
@@ -294,6 +312,7 @@ $('backBtn').onclick=renderClasses;
 window.goBack=()=>{if(!$('sheet').classList.contains('hide')){closeSheet();return true}if(cur){renderClasses();return true}return false};
 
 renderClasses();
+setTimeout(showCrash,400);
 }
 </script>
 </body>
