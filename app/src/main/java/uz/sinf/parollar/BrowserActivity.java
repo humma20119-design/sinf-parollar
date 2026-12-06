@@ -25,6 +25,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
 import org.json.JSONObject;
 
 /**
@@ -37,6 +39,8 @@ public class BrowserActivity extends Activity {
     private static final int MAX_AUTO_SUBMITS = 2;
 
     private WebView web;
+    private SwipeRefreshLayout swipe;
+    private volatile boolean innerTop = true;
     private ProgressBar progress;
     private String login, pass;
     private int submits = 0;
@@ -121,6 +125,9 @@ public class BrowserActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String u) {
                 progress.setVisibility(View.GONE);
+                swipe.setRefreshing(false);
+                innerTop = true;
+                view.evaluateJavascript(TOP_WATCH, null);
                 if (!passDone) injectAutofill(false);
             }
         });
@@ -147,7 +154,13 @@ public class BrowserActivity extends Activity {
 
         root.addView(bar);
         root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)));
-        root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // Pastga tortib yangilash
+        swipe = new SwipeRefreshLayout(this);
+        swipe.setColorSchemeColors(Color.parseColor("#1F4D3A"), Color.parseColor("#C63B26"));
+        swipe.setOnChildScrollUpCallback((parent, child) -> !innerTop || web.getScrollY() > 0 || web.canScrollVertically(-1));
+        swipe.setOnRefreshListener(() -> web.reload());
+        swipe.addView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(swipe, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
         web.loadUrl(url);
@@ -215,6 +228,11 @@ public class BrowserActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setTop(boolean top) {
+            innerTop = top;
+        }
+
+        @JavascriptInterface
         public void passFilled() {
             runOnUiThread(() -> passDone = true);
         }
@@ -232,6 +250,13 @@ public class BrowserActivity extends Activity {
         web.destroy();
         super.onDestroy();
     }
+
+    /** Ichki aylantiriladigan bloklar tepada ekanini kuzatadi (pastga tortib yangilash uchun). */
+    private static final String TOP_WATCH = "(function(){if(window.__sinfTop)return;window.__sinfTop=1;" +
+            "document.addEventListener('touchstart',function(e){var el=e.target,top=true;" +
+            "while(el&&el.nodeType===1&&el!==document.documentElement){if(el.scrollTop>0&&el.scrollHeight>el.clientHeight){top=false;break;}el=el.parentElement;}" +
+            "var se=document.scrollingElement;if(se&&se.scrollTop>0)top=false;" +
+            "try{SinfBridge.setTop(top);}catch(x){}},{passive:true,capture:true});})();";
 
     /** Sahifadagi login/parol maydonlarini topib to'ldiradigan skript. */
     private static final String AUTOFILL = "(function(){\n" +
