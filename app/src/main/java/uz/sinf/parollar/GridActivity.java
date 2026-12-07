@@ -549,6 +549,14 @@ public class GridActivity extends Activity {
         if (captchaInput != null) captchaInput.setText("");
     }
 
+    private void pasteCaptcha() {
+        String c = clipboardText();
+        if (c.isEmpty()) { Toast.makeText(this, "Avval captcha kodini nusxalang", Toast.LENGTH_SHORT).show(); return; }
+        if (captchaTile == null || captchaTile.web == null) return;
+        captchaTile.web.evaluateJavascript(Autofill.fill(c), null);
+        if (captchaInput != null) captchaInput.setText("");
+    }
+
     private String clipboardText() {
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -598,19 +606,6 @@ public class GridActivity extends Activity {
                 ip.setMargins(dp(4), 0, dp(6), 0);
                 bar.addView(captchaInput, ip);
 
-                android.widget.Button paste = new android.widget.Button(this);
-                paste.setAllCaps(false);
-                paste.setText("📋");
-                paste.setTextSize(18);
-                styleBtn(paste, "#2E6B50");
-                paste.setOnClickListener(v -> {
-                    String c = clipboardText();
-                    if (c.isEmpty()) { Toast.makeText(this, "Nusxada matn yo'q", Toast.LENGTH_SHORT).show(); return; }
-                    captchaInput.setText(c);
-                    captchaInput.setSelection(c.length());
-                });
-                bar.addView(paste, new LinearLayout.LayoutParams(dp(52), dp(48)));
-
                 android.widget.Button go = new android.widget.Button(this);
                 go.setAllCaps(false);
                 go.setText("Kirish");
@@ -624,6 +619,18 @@ public class GridActivity extends Activity {
 
                 outer.addView(bar, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                // Bitta tugma: nusxadagi kodni joriy captchaga qo'yib, kiradi
+                android.widget.Button pasteGo = new android.widget.Button(this);
+                pasteGo.setAllCaps(false);
+                pasteGo.setText("📋 Nusxadagi kodni qo'yib kirish");
+                pasteGo.setTextSize(17);
+                styleBtn(pasteGo, "#1F5A41");
+                pasteGo.setOnClickListener(v -> pasteCaptcha());
+                LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+                pp.setMargins(dp(2), dp(8), dp(2), 0);
+                outer.addView(pasteGo, pp);
 
                 captchaBtn = outer;
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
