@@ -101,6 +101,8 @@ public class GridActivity extends Activity {
     private int seqReloads = 0;
     private boolean captchaToasted = false;
     private boolean seqCardExpanded = false;
+    private Tile captchaTile;
+    private View captchaBtn;
     private int savedPerPage = 4;
     private FrameLayout stage;
     private FrameLayout bodyWrap;
@@ -493,14 +495,119 @@ public class GridActivity extends Activity {
             } else if (running) {
                 if (expanded != t) toggleExpand(t);
             }
+            captchaTile = t;
+            if (t.web != null) handler.postDelayed(() -> {
+                if (t.captcha && t.web != null) t.web.evaluateJavascript(Autofill.CAPTCHA_FOCUS, null);
+            }, 500);
+            showCaptchaButton(true);
         } else {
             captchaToasted = false;
+            showCaptchaButton(false);
+            captchaTile = null;
             if (seqMode) {
                 expandSeqCard(false);
             } else if (running && expanded == t) {
                 toggleExpand(t);
             }
         }
+    }
+
+    private android.widget.EditText captchaInput;
+
+    private void submitCaptcha() {
+        if (captchaTile == null || captchaTile.web == null) return;
+        String code = captchaInput != null ? captchaInput.getText().toString().trim() : "";
+        if (code.isEmpty()) code = clipboardText();
+        if (code.isEmpty()) {
+            // Maydonga saytda o'zi yozgan bo'lsa — faqat kirishni bosamiz
+            captchaTile.web.evaluateJavascript(Autofill.CAPTCHA_SUBMIT, null);
+        } else {
+            captchaTile.web.evaluateJavascript(Autofill.fill(code), null);
+        }
+        if (captchaInput != null) captchaInput.setText("");
+    }
+
+    private String clipboardText() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+                return t == null ? "" : t.toString().trim();
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    private void showCaptchaButton(boolean show) {
+        if (show) {
+            if (captchaBtn == null) {
+                LinearLayout bar = new LinearLayout(this);
+                bar.setOrientation(LinearLayout.HORIZONTAL);
+                bar.setGravity(Gravity.CENTER_VERTICAL);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(Color.WHITE);
+                bg.setCornerRadius(dp(16));
+                bar.setBackground(bg);
+                bar.setElevation(dp(10));
+                bar.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+                captchaInput = new android.widget.EditText(this);
+                captchaInput.setHint("Captcha kodi");
+                captchaInput.setSingleLine(true);
+                captchaInput.setTextColor(Color.parseColor("#1a2a22"));
+                captchaInput.setHintTextColor(Color.parseColor("#90a89b"));
+                captchaInput.setTextSize(18);
+                captchaInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+                captchaInput.setOnEditorActionListener((v, a, e) -> { submitCaptcha(); return true; });
+                LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                ip.setMargins(dp(4), 0, dp(6), 0);
+                bar.addView(captchaInput, ip);
+
+                android.widget.Button paste = new android.widget.Button(this);
+                paste.setAllCaps(false);
+                paste.setText("📋");
+                paste.setTextSize(18);
+                styleBtn(paste, "#2E6B50");
+                paste.setOnClickListener(v -> {
+                    String c = clipboardText();
+                    if (c.isEmpty()) { Toast.makeText(this, "Nusxada matn yo'q", Toast.LENGTH_SHORT).show(); return; }
+                    captchaInput.setText(c);
+                    captchaInput.setSelection(c.length());
+                });
+                bar.addView(paste, new LinearLayout.LayoutParams(dp(52), dp(48)));
+
+                android.widget.Button go = new android.widget.Button(this);
+                go.setAllCaps(false);
+                go.setText("Kirish");
+                go.setTextColor(Color.WHITE);
+                go.setTextSize(17);
+                styleBtn(go, "#1F5A41");
+                go.setOnClickListener(v -> submitCaptcha());
+                LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
+                gp.setMargins(dp(6), 0, dp(2), 0);
+                bar.addView(go, gp);
+
+                captchaBtn = bar;
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.gravity = Gravity.BOTTOM;
+                lp.setMargins(dp(10), 0, dp(10), dp(18));
+                stage.addView(captchaBtn, lp);
+            }
+            captchaBtn.setVisibility(View.VISIBLE);
+        } else if (captchaBtn != null) {
+            captchaBtn.setVisibility(View.GONE);
+        }
+    }
+
+    private void styleBtn(android.widget.Button b, String color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.parseColor(color));
+        g.setCornerRadius(dp(12));
+        b.setBackground(g);
+        b.setPadding(dp(14), dp(6), dp(14), dp(6));
+        if ("#1F5A41".equals(color) || "#2E6B50".equals(color)) b.setTextColor(Color.WHITE);
     }
 
     /** Seq rejimida captcha chiqsa oynani to'liq ekranga ochamiz (kod kiritish uchun). */

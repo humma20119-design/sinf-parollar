@@ -37,6 +37,11 @@ final class Autofill {
                 .replace("__MANUAL__", manual ? "true" : "false");
     }
 
+    /** Captcha maydoniga berilgan kodni yozib, kirish tugmasini bosadi. */
+    static String fill(String value) {
+        return CAPTCHA_FILL.replace("__VAL__", JSONObject.quote(value));
+    }
+
     /** Ichki aylantiriladigan bloklar tepada ekanini kuzatadi (pastga tortib yangilash uchun). */
     static final String TOP_WATCH = "(function(){if(window.__sinfTop)return;window.__sinfTop=1;" +
             "document.addEventListener('touchstart',function(e){var el=e.target,top=true;" +
@@ -55,6 +60,48 @@ final class Autofill {
             "}catch(x){}return false;}" +
             "var n=0;var iv=setInterval(function(){n++;try{SinfBridge.captcha(detect());}catch(x){}if(n>60)clearInterval(iv);},1500);" +
             "try{SinfBridge.captcha(detect());}catch(x){}" +
+            "})();";
+
+    /** Captcha chiqqanda kod maydonini topib, ekranga olib keladi, ajratadi va fokuslaydi. */
+    static final String CAPTCHA_FOCUS = "(function(){" +
+            "function vis(e){try{var r=e.getBoundingClientRect();var s=getComputedStyle(e);return r.width>4&&r.height>4&&s.visibility!=='hidden'&&s.display!=='none';}catch(x){return false;}}" +
+            "var ins=document.querySelectorAll('input');var f=null;" +
+            "for(var i=0;i<ins.length;i++){var e=ins[i];if(!vis(e)||e.type==='password'||e.type==='hidden')continue;var k=(e.name||'')+(e.id||'')+(e.placeholder||'')+(e.getAttribute('aria-label')||'');if(/captcha|kapcha|rasmdagi|rasmdan|tasdiqlash kod|kod/i.test(k)){f=e;break;}}" +
+            "if(!f){for(var j=0;j<ins.length;j++){var e2=ins[j];if(vis(e2)&&/^(text|tel|number|)$/i.test(e2.type||'')&&!e2.value){f=e2;break;}}}" +
+            "var img=document.querySelector('img[src*=captcha],img[alt*=captcha],img[id*=captcha],img[class*=captcha]');" +
+            "if(img&&img.scrollIntoView)img.scrollIntoView({block:'center'});" +
+            "if(f){try{f.scrollIntoView({block:'center'});}catch(x){}f.style.outline='3px solid #ff7a00';f.style.outlineOffset='2px';try{f.focus();}catch(x){}}" +
+            "})();";
+
+    /** «Tasdiqlash» bosilganda sahifaning kirish tugmasini bosadi (yoki formani yuboradi). */
+    static final String CAPTCHA_SUBMIT = "(function(){" +
+            "var GOOD=/kirish|tizimga|войти|вход|log ?in|sign ?in|next|keyingi|davom|далее|submit|ok|yuborish|tasdiq|продол/i;" +
+            "var BAD=/google|facebook|telegram|apple|ro.?yxat|регист|sign ?up|register|forgot|unut|забыл|show|ko.?rsat/i;" +
+            "function vis(e){try{var r=e.getBoundingClientRect();var s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';}catch(x){return false;}}" +
+            "function lab(b){return((b.innerText||b.value||b.getAttribute('aria-label')||'')+'').trim();}" +
+            "var list=document.querySelectorAll('button,input[type=submit],input[type=button],[role=button]');var btn=null;" +
+            "for(var i=0;i<list.length;i++){var b=list[i];if(!vis(b)||BAD.test(lab(b)))continue;if(GOOD.test(lab(b))||b.type==='submit'){btn=b;break;}}" +
+            "if(btn){btn.click();return;}" +
+            "var a=document.activeElement;if(a&&a.form){if(a.form.requestSubmit)a.form.requestSubmit();else a.form.submit();return;}" +
+            "if(a){['keydown','keypress','keyup'].forEach(function(t){a.dispatchEvent(new KeyboardEvent(t,{key:'Enter',keyCode:13,which:13,bubbles:true}));});}" +
+            "})();";
+
+    /** Kodni captcha maydoniga yozib, so'ng kirish tugmasini bosadi. */
+    static final String CAPTCHA_FILL = "(function(){var V=__VAL__;" +
+            "function vis(e){try{var r=e.getBoundingClientRect();var s=getComputedStyle(e);return r.width>4&&r.height>4&&s.visibility!=='hidden'&&s.display!=='none';}catch(x){return false;}}" +
+            "function setV(e,v){try{e.focus();}catch(x){}var p=Object.getPrototypeOf(e),d=null;while(p&&!(d=Object.getOwnPropertyDescriptor(p,'value')))p=Object.getPrototypeOf(p);if(d&&d.set)d.set.call(e,v);else e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}" +
+            "var ins=document.querySelectorAll('input');var f=null;" +
+            "for(var i=0;i<ins.length;i++){var e=ins[i];if(!vis(e)||e.type==='password'||e.type==='hidden')continue;var k=(e.name||'')+(e.id||'')+(e.placeholder||'')+(e.getAttribute('aria-label')||'');if(/captcha|kapcha|rasmdagi|rasmdan|tasdiqlash kod|kod/i.test(k)){f=e;break;}}" +
+            "if(!f){for(var j=0;j<ins.length;j++){var e2=ins[j];if(vis(e2)&&/^(text|tel|number|)$/i.test(e2.type||'')&&!e2.value){f=e2;break;}}}" +
+            "if(!f&&document.activeElement&&document.activeElement.tagName==='INPUT')f=document.activeElement;" +
+            "if(f)setV(f,V);" +
+            "var GOOD=/kirish|tizimga|\u0432\u043e\u0439\u0442\u0438|\u0432\u0445\u043e\u0434|log ?in|sign ?in|next|keyingi|davom|\u0434\u0430\u043b\u0435\u0435|submit|ok|yuborish|tasdiq/i;" +
+            "var BAD=/google|facebook|telegram|apple|ro.?yxat|\u0440\u0435\u0433\u0438\u0441\u0442|sign ?up|register|forgot|unut|show|ko.?rsat/i;" +
+            "function lab(b){return((b.innerText||b.value||b.getAttribute('aria-label')||'')+'').trim();}" +
+            "setTimeout(function(){var list=document.querySelectorAll('button,input[type=submit],input[type=button],[role=button]');var btn=null;" +
+            "for(var i=0;i<list.length;i++){var b=list[i];if(!vis(b)||BAD.test(lab(b)))continue;if(GOOD.test(lab(b))||b.type==='submit'){btn=b;break;}}" +
+            "if(btn){btn.click();return;}var a=f||document.activeElement;if(a&&a.form){if(a.form.requestSubmit)a.form.requestSubmit();else a.form.submit();return;}" +
+            "if(a){['keydown','keypress','keyup'].forEach(function(t){a.dispatchEvent(new KeyboardEvent(t,{key:'Enter',keyCode:13,which:13,bubbles:true}));});}},250);" +
             "})();";
 
 }
