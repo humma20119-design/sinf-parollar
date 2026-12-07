@@ -484,35 +484,57 @@ public class GridActivity extends Activity {
 
     private void onCaptcha(Tile t, boolean present) {
         if (!running && !seqMode) return;        // faqat avtomatik rejimlarda
-        if (present) {
-            if (!captchaToasted) {
-                captchaToasted = true;
-                Toast.makeText(this, "Captcha chiqdi — kodni o'zingiz kiriting", Toast.LENGTH_LONG).show();
-            }
-            if (seqMode) {
-                if (titleView != null) titleView.setText("Captcha kiriting…");
-                expandSeqCard(true);
-            } else if (running) {
-                if (expanded != t) toggleExpand(t);
-            }
-            captchaTile = t;
-            if (t.web != null) handler.postDelayed(() -> {
-                if (t.captcha && t.web != null) t.web.evaluateJavascript(Autofill.CAPTCHA_FOCUS, null);
-            }, 500);
-            showCaptchaButton(true);
-        } else {
-            captchaToasted = false;
-            showCaptchaButton(false);
-            captchaTile = null;
-            if (seqMode) {
-                expandSeqCard(false);
-            } else if (running && expanded == t) {
-                toggleExpand(t);
+        updateCaptchaTarget();
+    }
+
+    /** Captchasi bor oynachalarni tartib bilan (yuqori-chapdan) birma-bir hal qilamiz. */
+    private void updateCaptchaTarget() {
+        Tile target = null;
+        int idx = 0, total = 0;
+        for (Tile x : tiles) {
+            if (x.captcha) {
+                total++;
+                if (target == null) { target = x; idx = total; }
             }
         }
+        if (target == null) {                     // hammasi hal bo'ldi
+            captchaToasted = false;
+            captchaTile = null;
+            showCaptchaButton(false);
+            if (seqMode) expandSeqCard(false);
+            else if (running && expanded != null) toggleExpand(expanded);
+            return;
+        }
+        boolean switched = captchaTile != target;
+        captchaTile = target;
+        if (!captchaToasted) {
+            captchaToasted = true;
+            Toast.makeText(this, "Captcha chiqdi — kodni kiriting", Toast.LENGTH_LONG).show();
+        }
+        if (seqMode) {
+            expandSeqCard(true);
+        } else if (running && expanded != target) {
+            toggleExpand(target);
+        }
+        if (switched && target.web != null) {
+            final Tile ft = target;
+            handler.postDelayed(() -> {
+                if (ft.captcha && ft.web != null) ft.web.evaluateJavascript(Autofill.CAPTCHA_FOCUS, null);
+            }, 500);
+        }
+        showCaptchaButton(true);
+        setCaptchaLabel(target.acc.name, idx, total);
+    }
+
+    private void setCaptchaLabel(String name, int idx, int total) {
+        if (captchaLabel == null) return;
+        String s = "Captcha — " + name;
+        if (total > 1) s += "   (" + idx + "/" + total + ")";
+        captchaLabel.setText(s);
     }
 
     private android.widget.EditText captchaInput;
+    private android.widget.TextView captchaLabel;
 
     private void submitCaptcha() {
         if (captchaTile == null || captchaTile.web == null) return;
@@ -542,15 +564,27 @@ public class GridActivity extends Activity {
     private void showCaptchaButton(boolean show) {
         if (show) {
             if (captchaBtn == null) {
+                LinearLayout outer = new LinearLayout(this);
+                outer.setOrientation(LinearLayout.VERTICAL);
+                GradientDrawable obg = new GradientDrawable();
+                obg.setColor(Color.WHITE);
+                obg.setCornerRadius(dp(16));
+                outer.setBackground(obg);
+                outer.setElevation(dp(10));
+                outer.setPadding(dp(10), dp(8), dp(10), dp(10));
+
+                captchaLabel = new android.widget.TextView(this);
+                captchaLabel.setText("Captcha");
+                captchaLabel.setTextColor(Color.parseColor("#1F5A41"));
+                captchaLabel.setTextSize(14);
+                captchaLabel.setPadding(dp(2), 0, 0, dp(6));
+                captchaLabel.setTypeface(Typeface.DEFAULT_BOLD);
+                outer.addView(captchaLabel, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
                 LinearLayout bar = new LinearLayout(this);
                 bar.setOrientation(LinearLayout.HORIZONTAL);
                 bar.setGravity(Gravity.CENTER_VERTICAL);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setColor(Color.WHITE);
-                bg.setCornerRadius(dp(16));
-                bar.setBackground(bg);
-                bar.setElevation(dp(10));
-                bar.setPadding(dp(8), dp(8), dp(8), dp(8));
 
                 captchaInput = new android.widget.EditText(this);
                 captchaInput.setHint("Captcha kodi");
@@ -588,7 +622,10 @@ public class GridActivity extends Activity {
                 gp.setMargins(dp(6), 0, dp(2), 0);
                 bar.addView(go, gp);
 
-                captchaBtn = bar;
+                outer.addView(bar, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                captchaBtn = outer;
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 lp.gravity = Gravity.BOTTOM;
