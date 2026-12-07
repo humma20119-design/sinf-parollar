@@ -286,6 +286,17 @@ public class MainActivity extends Activity {
             startGrid(accountsJson, title, true);
         }
 
+        @JavascriptInterface
+        public void openGridSeq(String accountsJson, String title) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(MainActivity.this, GridActivity.class);
+                i.putExtra("accounts", accountsJson);
+                i.putExtra("title", title);
+                i.putExtra("seq", true);
+                startActivity(i);
+            });
+        }
+
         private void startGrid(String accountsJson, String title, boolean auto) {
             runOnUiThread(() -> {
                 Intent i = new Intent(MainActivity.this, GridActivity.class);

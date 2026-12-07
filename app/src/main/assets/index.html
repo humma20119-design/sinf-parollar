@@ -90,6 +90,7 @@ label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:14px
     <div class="chips">
       <button class="btn pri" id="runBtn" type="button">Navbat bilan hammasini kiritish</button>
       <button class="btn" id="allBtn" type="button">Oynachalarda ochish</button>
+      <button class="btn" id="seqBtn" type="button">Ketma-ket (bittadan)</button>
       <button class="btn" id="bulkBtn" type="button">Ro'yxatdan qo'shish</button>
       <button class="btn" id="clsSetBtn" type="button">Sinf sozlamalari</button>
     </div>
@@ -107,7 +108,7 @@ label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:14px
 /* ---- Android ko'prigi (brauzerda sinash uchun zaxira) ---- */
 const A=window.Android||{
   load:()=>localStorage.getItem('sinf_test')||'{"classes":[]}',save:j=>localStorage.setItem('sinf_test',j),
-  open:(u,l,p,n)=>console.log('open',u,l,n),openGrid:(j,t)=>console.log('grid',t,j),openGridAuto:(j,t)=>console.log('auto',t,j),copy:t=>navigator.clipboard&&navigator.clipboard.writeText(t),
+  open:(u,l,p,n)=>console.log('open',u,l,n),openGrid:(j,t)=>console.log('grid',t,j),openGridAuto:(j,t)=>console.log('auto',t,j),openGridSeq:(j,t)=>console.log('seq',t,j),copy:t=>navigator.clipboard&&navigator.clipboard.writeText(t),
   exportBackup:j=>console.log('export',j.length),snapshots:()=>'[{"key":"snap_20261205","date":"05.12.2026","classes":2,"accounts":30}]',restoreSnapshot:k=>console.log(k),lastCrash:()=>'',clearCrash:()=>{},version:()=>'test',importBackup:()=>{},openUrl:u=>console.log(u)};
 
 const $=id=>document.getElementById(id);
@@ -263,6 +264,7 @@ function gridList(){
 }
 $('allBtn').onclick=()=>{const j=gridList();if(j)A.openGrid(j,cur.name)};
 $('runBtn').onclick=()=>{const j=gridList();if(j)A.openGridAuto(j,cur.name)};
+$('seqBtn').onclick=()=>{const j=gridList();if(!j)return;if(!A.openGridSeq){toast('Bu versiyada ishlamaydi');return}A.openGridSeq(j,cur.name)};
 
 /* ---- menyu, zaxira ---- */
 $('menuBtn').onclick=()=>{

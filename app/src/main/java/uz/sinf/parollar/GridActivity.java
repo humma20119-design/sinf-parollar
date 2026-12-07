@@ -91,6 +91,10 @@ public class GridActivity extends Activity {
     private boolean running = false;
     private int runPages = 0;
     private long pageStart = 0, completeAt = 0;
+    // Ketma-ket (bittadan) rejim
+    private boolean seqMode = false;
+    private long holdUntil = 0;
+    private int savedPerPage = 4;
     private Tile expanded;
     private final Set<String> onceDone = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -191,7 +195,8 @@ public class GridActivity extends Activity {
 
         showPage(0);
         handler.postDelayed(ticker, 1000);
-        if (getIntent().getBooleanExtra("auto", false)) startRun(false);
+        if (getIntent().getBooleanExtra("seq", false)) startSeqRun();
+        else if (getIntent().getBooleanExtra("auto", false)) startRun(false);
     }
 
     // ------------------------------------------------ profillar
@@ -220,6 +225,7 @@ public class GridActivity extends Activity {
         expanded = null;
         pageStart = SystemClock.elapsedRealtime();
         completeAt = 0;
+        holdUntil = 0;
         destroyTiles();
         pageLabel.setText((page + 1) + "/" + pageCount());
 
@@ -434,6 +440,7 @@ public class GridActivity extends Activity {
 
     private void tick() {
         long now = SystemClock.elapsedRealtime();
+        if (seqMode) { seqStep(now); return; }
         if (running) runStep(now);
         for (Tile t : tiles) {
             if (t.nextAt <= 0) continue;
@@ -582,6 +589,10 @@ public class GridActivity extends Activity {
         running = false;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         updateRunTitle();
+        showResultDialog();
+    }
+
+    private void showResultDialog() {
         StringBuilder sb = new StringBuilder();
         int ok = okCount(), failed = 0;
         for (Acc a : accounts) {
@@ -600,6 +611,81 @@ public class GridActivity extends Activity {
                 .setPositiveButton("Yopish", null);
         if (failed > 0) b.setNeutralButton("Kira olmaganlarni qayta", (d, w) -> startRun(true));
         b.show();
+    }
+
+    // ------------------------------------------------ ketma-ket (bittadan)
+    private int seqHoldSec() {
+        return getSharedPreferences("sinf_data", MODE_PRIVATE).getInt("seq_hold", 60);
+    }
+
+    private void startSeqRun() {
+        for (Acc a : accounts) {
+            wipe(a);
+            loggedIn.remove(a.id);
+            onceDone.remove(a.id);
+            result.remove(a.id);
+            reason.remove(a.id);
+        }
+        savedPerPage = perPage;
+        perPage = 1;
+        runPages = accounts.size();
+        seqMode = true;
+        running = false;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        showPage(0);
+        int mins = Math.max(1, Math.round(accounts.size() * (seqHoldSec() + 12) / 60f));
+        Toast.makeText(this, "Ketma-ket boshlandi — taxminan " + mins + " daqiqa", Toast.LENGTH_LONG).show();
+    }
+
+    private void stopSeqRun() {
+        seqMode = false;
+        perPage = savedPerPage;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        showPage(0);
+        updateRunTitle();
+    }
+
+    private void seqStep(long now) {
+        if (tiles.isEmpty()) return;
+        Tile t = tiles.get(0);
+        boolean haveResult = result.containsKey(t.acc.id);
+        if (!haveResult) {
+            if (now - pageStart < PAGE_TIMEOUT) {        // hali kirishga urinilmoqda
+                seqTitle(t, -1);
+                return;
+            }
+            result.put(t.acc.id, FAIL);
+            reason.put(t.acc.id, loggedIn.contains(t.acc.id)
+                    ? "javob kelmadi" : "login maydoni topilmadi yoki sayt ochilmadi");
+            haveResult = true;
+        }
+        if (holdUntil == 0) {
+            // Natija aniqlandi — endi ushlab turish vaqti boshlanadi
+            holdUntil = (result.get(t.acc.id) == FAIL) ? now : now + seqHoldSec() * 1000L;
+        }
+        if (now < holdUntil) {
+            seqTitle(t, (int) ((holdUntil - now + 999) / 1000));
+            return;
+        }
+        // Vaqt tugadi — chiqamiz va keyingisiga o'tamiz
+        wipe(t.acc);
+        loggedIn.remove(t.acc.id);
+        if (page + 1 < runPages) {
+            showPage(page + 1);        // holdUntil, pageStart avtomatik tozalanadi
+        } else {
+            seqMode = false;
+            perPage = savedPerPage;
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            showPage(0);
+            showResultDialog();
+        }
+    }
+
+    private void seqTitle(Tile t, int secLeft) {
+        if (titleView == null) return;
+        String base = (page + 1) + "/" + accounts.size() + " · " + t.acc.name;
+        if (secLeft < 0) titleView.setText(base + " · kirilmoqda…");
+        else titleView.setText(base + " · chiqishiga " + secLeft + "s");
     }
 
     // ------------------------------------------------ menyular
@@ -641,6 +727,17 @@ public class GridActivity extends Activity {
     private void showMainMenu(View anchor) {
         PopupMenu pm = new PopupMenu(this, anchor);
         pm.getMenu().add(0, 20, 0, running ? "■ Navbat bilan kiritishni to'xtatish" : "▶ Navbat bilan hammasini kiritish");
+        int hs = seqHoldSec();
+        String hl = hs % 60 == 0 ? (hs / 60) + " daqiqa" : hs + " soniya";
+        pm.getMenu().add(0, 21, 1, seqMode ? "■ Ketma-ketni to'xtatish" : "▶ Ketma-ket (bittadan, " + hl + ")");
+        android.view.SubMenu hold = pm.getMenu().addSubMenu(0, 940, 2, "Ketma-ket: har biri qancha tursin…");
+        int[] secs = {30, 60, 120, 300};
+        String[] labs = {"30 soniya", "1 daqiqa", "2 daqiqa", "5 daqiqa"};
+        for (int i = 0; i < secs.length; i++) {
+            android.view.MenuItem mi = hold.add(7, 941 + i, i, labs[i]);
+            mi.setChecked(seqHoldSec() == secs[i]);
+        }
+        hold.setGroupCheckable(7, true, true);
         pm.getMenu().add(0, 2, 0, "Ekranda 2 ta");
         pm.getMenu().add(0, 4, 1, "Ekranda 4 ta");
         pm.getMenu().add(0, 6, 2, "Ekranda 6 ta");
@@ -657,6 +754,7 @@ public class GridActivity extends Activity {
                     Toast.makeText(this, AutoRefresh.label(this), Toast.LENGTH_SHORT).show();
                 }
             } else if (id == 20) {
+                if (seqMode) stopSeqRun();
                 if (running) {
                     running = false;
                     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -664,6 +762,14 @@ public class GridActivity extends Activity {
                 } else {
                     startRun(false);
                 }
+            } else if (id == 21) {
+                if (seqMode) stopSeqRun();
+                else { running = false; startSeqRun(); }
+            } else if (id >= 941 && id <= 944) {
+                int[] ss = {30, 60, 120, 300};
+                getSharedPreferences("sinf_data", MODE_PRIVATE).edit().putInt("seq_hold", ss[id - 941]).apply();
+            } else if (id == 940) {
+                // submenu sarlavhasi — hech narsa
             } else if (id == 30) {
                 boolean light = !lightMode();
                 getSharedPreferences("sinf_data", MODE_PRIVATE).edit().putBoolean("grid_light", light).apply();
@@ -676,6 +782,8 @@ public class GridActivity extends Activity {
                         Toast.LENGTH_SHORT).show();
             } else if (id == 10) {
                 for (Tile t : tiles) if (t.web != null) t.web.reload();
+            } else if (seqMode) {
+                Toast.makeText(this, "Avval ketma-ketni to'xtating", Toast.LENGTH_SHORT).show();
             } else {
                 int first = page * perPage;
                 perPage = id;
@@ -728,7 +836,7 @@ public class GridActivity extends Activity {
     protected void onPause() {
         super.onPause();
         // Navbat bilan kiritish ketayotgan bo'lsa, fonda ham davom etadi; aks holda batareyani tejaymiz
-        if (!running) {
+        if (!running && !seqMode) {
             handler.removeCallbacks(ticker);
             for (Tile t : tiles) if (t.web != null) t.web.onPause();
         }
