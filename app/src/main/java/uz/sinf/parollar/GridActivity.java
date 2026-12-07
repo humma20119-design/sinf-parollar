@@ -69,6 +69,7 @@ public class GridActivity extends Activity {
         int submits = 0;
         int errors = 0;
         boolean sawLogin = false;   // shu oynachada kirish bo'ldi (yoki avval kirilgan)
+        boolean captcha = false;    // sahifada captcha chiqdi
         boolean ready = false;      // to'liq kirildi
         long nextAt = 0;            // keyingi avto-yangilash vaqti
         long lastTouch = 0;
@@ -98,6 +99,8 @@ public class GridActivity extends Activity {
     private boolean seqMode = false;
     private long holdUntil = 0, leavingAt = 0;
     private int seqReloads = 0;
+    private boolean captchaToasted = false;
+    private boolean seqCardExpanded = false;
     private int savedPerPage = 4;
     private FrameLayout stage;
     private FrameLayout bodyWrap;
@@ -241,6 +244,8 @@ public class GridActivity extends Activity {
         holdUntil = 0;
         leavingAt = 0;
         seqReloads = 0;
+        captchaToasted = false;
+        seqCardExpanded = false;
         if (seqMode) applySeqLayout();
         destroyTiles();
         pageLabel.setText((page + 1) + "/" + pageCount());
@@ -391,6 +396,7 @@ public class GridActivity extends Activity {
                 t.errors = 0;
                 t.innerTop = true;
                 view.evaluateJavascript(Autofill.TOP_WATCH, null);
+                view.evaluateJavascript(Autofill.CAPTCHA_CHECK, null);
                 if (!loggedIn.contains(a.id)) {
                     fill(t, false);
                 } else if (t.sawLogin) {
@@ -461,8 +467,63 @@ public class GridActivity extends Activity {
         setStatus(t);
     }
 
+    private boolean anyCaptcha() {
+        for (Tile t : tiles) if (t.captcha) return true;
+        return false;
+    }
+
+    /** Captcha kutilayotganda taymerlarni muzlatamiz (hech narsa fail bo'lmasin, o'tmasin). */
+    private void pauseTimers() {
+        pageStart += 1000;
+        if (holdUntil > 0) holdUntil += 1000;
+        if (leavingAt > 0) leavingAt += 1000;
+        if (completeAt > 0) completeAt += 1000;
+    }
+
+    private void onCaptcha(Tile t, boolean present) {
+        if (!running && !seqMode) return;        // faqat avtomatik rejimlarda
+        if (present) {
+            if (!captchaToasted) {
+                captchaToasted = true;
+                Toast.makeText(this, "Captcha chiqdi — kodni o'zingiz kiriting", Toast.LENGTH_LONG).show();
+            }
+            if (seqMode) {
+                if (titleView != null) titleView.setText("Captcha kiriting…");
+                expandSeqCard(true);
+            } else if (running) {
+                if (expanded != t) toggleExpand(t);
+            }
+        } else {
+            captchaToasted = false;
+            if (seqMode) {
+                expandSeqCard(false);
+            } else if (running && expanded == t) {
+                toggleExpand(t);
+            }
+        }
+    }
+
+    /** Seq rejimida captcha chiqsa oynani to'liq ekranga ochamiz (kod kiritish uchun). */
+    private void expandSeqCard(boolean full) {
+        if (full == seqCardExpanded && full) return;
+        seqCardExpanded = full;
+        if (full) {
+            if (dragHandle != null) dragHandle.setVisibility(View.GONE);
+            if (resizeHandle != null) resizeHandle.setVisibility(View.GONE);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            bodyWrap.setLayoutParams(lp);
+            bodyWrap.setBackground(null);
+            bodyWrap.setElevation(0);
+            bodyWrap.setPadding(0, 0, 0, 0);
+        } else {
+            applySeqLayout();
+        }
+    }
+
     private void tick() {
         long now = SystemClock.elapsedRealtime();
+        if ((seqMode || running) && anyCaptcha()) { pauseTimers(); return; }
         if (seqMode) { seqStep(now); return; }
         if (running) runStep(now);
         for (Tile t : tiles) {
@@ -499,6 +560,15 @@ public class GridActivity extends Activity {
         @JavascriptInterface
         public void setTop(boolean top) {
             t.innerTop = top;
+        }
+
+        @JavascriptInterface
+        public void captcha(boolean present) {
+            runOnUiThread(() -> {
+                if (t.captcha == present) return;
+                t.captcha = present;
+                onCaptcha(t, present);
+            });
         }
 
         @JavascriptInterface
