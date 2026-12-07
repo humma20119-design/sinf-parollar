@@ -531,7 +531,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void installUpdate(String url) {
-            runOnUiThread(() -> installUpdate(url));
+            runOnUiThread(() -> MainActivity.this.installUpdate(url));
         }
 
         @JavascriptInterface
