@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
 
     private static final String REPO = "humma20119-design/sinf-parollar";
     private static final String KEY_ALIAS = "sinf_parollar_key";
-    private static final int REQ_EXPORT = 11, REQ_IMPORT = 12;
+    private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_SHEET = 13;
 
     private WebView web;
     private SharedPreferences prefs;
@@ -192,6 +192,8 @@ public class MainActivity extends Activity {
                 js("window.onExported && window.onExported(false)");
             }
             pendingExport = null;
+        } else if (req == REQ_SHEET) {
+            readSheet(uri);
         } else if (req == REQ_IMPORT) {
             try (InputStream is = getContentResolver().openInputStream(uri)) {
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
@@ -204,6 +206,42 @@ public class MainActivity extends Activity {
                 toast("Faylni o'qib bo'lmadi");
             }
         }
+    }
+
+    // ------------------------------------------------ Excel/CSV import
+    private void readSheet(Uri uri) {
+        String name = displayName(uri);
+        new Thread(() -> {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                java.util.List<String[]> rows = Sheet.parse(bo.toByteArray(), name, getCacheDir());
+                JSONArray arr = new JSONArray();
+                for (String[] r : rows) {
+                    JSONArray one = new JSONArray();
+                    one.put(r.length > 0 ? r[0] : "");
+                    one.put(r.length > 1 ? r[1] : "");
+                    one.put(r.length > 2 ? r[2] : "");
+                    arr.put(one);
+                }
+                js("window.onSheetRows && window.onSheetRows(" + JSONObject.quote(arr.toString()) + ")");
+            } catch (Exception e) {
+                toast("Faylni o'qib bo'lmadi");
+            }
+        }).start();
+    }
+
+    private String displayName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (i >= 0) return c.getString(i);
+            }
+        } catch (Exception ignored) {
+        }
+        return uri.getLastPathSegment();
     }
 
     // ------------------------------------------------ yangilanish
@@ -331,6 +369,19 @@ public class MainActivity extends Activity {
                 i.setType("application/json");
                 i.putExtra(Intent.EXTRA_TITLE, "sinf-parollar-zaxira-" + date + ".json");
                 startActivityForResult(i, REQ_EXPORT);
+            });
+        }
+
+        @JavascriptInterface
+        public void pickSheet() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.ms-excel", "text/csv", "text/comma-separated-values", "text/plain"});
+                startActivityForResult(i, REQ_SHEET);
             });
         }
 

@@ -113,7 +113,7 @@ label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:14px
 /* ---- Android ko'prigi (brauzerda sinash uchun zaxira) ---- */
 const A=window.Android||{
   load:()=>localStorage.getItem('sinf_test')||'{"classes":[]}',save:j=>localStorage.setItem('sinf_test',j),
-  open:(u,l,p,n)=>console.log('open',u,l,n),openGrid:(j,t)=>console.log('grid',t,j),openGridAuto:(j,t)=>console.log('auto',t,j),openGridSeq:(j,t)=>console.log('seq',t,j),copy:t=>navigator.clipboard&&navigator.clipboard.writeText(t),
+  open:(u,l,p,n)=>console.log('open',u,l,n),openGrid:(j,t)=>console.log('grid',t,j),openGridAuto:(j,t)=>console.log('auto',t,j),openGridSeq:(j,t)=>console.log('seq',t,j),copy:t=>navigator.clipboard&&navigator.clipboard.writeText(t),pickSheet:()=>console.log('pick'),
   exportBackup:j=>console.log('export',j.length),snapshots:()=>'[{"key":"snap_20261205","date":"05.12.2026","classes":2,"accounts":30}]',restoreSnapshot:k=>console.log(k),lastCrash:()=>'',clearCrash:()=>{},version:()=>'test',importBackup:()=>{},openUrl:u=>console.log(u)};
 
 const $=id=>document.getElementById(id);
@@ -252,7 +252,9 @@ $('bulkBtn').onclick=()=>{
     <textarea id="bk" placeholder="Aliyev Vali; vali2016; parol123&#10;Karimova Laylo; laylo_k; qwerty45"></textarea>
     <p class="hint" id="bkInfo"></p>
     ${cur.url?'':'<label for="bkUrl">Sayt manzili (hammasi uchun)</label><input id="bkUrl" inputmode="url" placeholder="masalan: emaktab.uz">'}
-    <div class="row"><button class="btn pri" id="bkOk" type="button">Qo'shish</button></div>`);
+    <div class="row"><button class="btn pri" id="bkOk" type="button">Qo'shish</button>
+    <button class="btn" id="bkFile" type="button">Excel / CSV fayldan</button></div>`);
+  $('bkFile').onclick=()=>{if(!A.pickSheet){toast('Bu versiyada ishlamaydi');return}A.pickSheet()};
   $('bk').oninput=()=>{const r=parseBulk($('bk').value);$('bkInfo').textContent=`${r.out.length} ta o'quvchi topildi`+(r.bad.length?`, ${r.bad.length} ta qator noto'g'ri (${r.bad.slice(0,5).join(', ')}-qator)`:'')};
   $('bkOk').onclick=()=>{
     const r=parseBulk($('bk').value);if(!r.out.length){toast('Ro\'yxat bo\'sh yoki noto\'g\'ri');return}
@@ -355,6 +357,26 @@ function showTerms(firstTime){
   }
 }
 
+window.onSheetRows=function(json){
+  let rows;try{rows=JSON.parse(json)}catch(e){rows=[]}
+  rows=rows.map(r=>({name:(r[0]||'').trim(),login:(r[1]||'').trim(),pass:(r[2]||'').trim()}))
+           .filter(r=>r.name&&r.login&&r.pass);
+  // sarlavha qatorini tashlab yuboramiz
+  if(rows.length){const h=(rows[0].name+' '+rows[0].login).toLowerCase();
+    if(/ism|name|f\.?i\.?o|login|parol|password|foydalanuvchi/.test(h)&&!/\d/.test(rows[0].pass))rows.shift();}
+  if(!rows.length){toast('Faylda ism, login, parol ustunlari topilmadi');return}
+  if(!cur){toast('Avval sinfni oching');return}
+  openSheet(`<h3>Exceldan yuklash</h3>
+    <p class="hint">Faylda <b>${rows.length}</b> ta o'quvchi topildi (ism, login, parol). Qo'shamizmi?</p>
+    ${cur.url?'':'<label for="shUrl">Sayt manzili (hammasi uchun)</label><input id="shUrl" inputmode="url" placeholder="masalan: emaktab.uz">'}
+    <div class="row"><button class="btn pri" id="shOk" type="button">Ha, qo'shish</button><button class="btn" id="shNo" type="button">Bekor qilish</button></div>`);
+  $('shNo').onclick=closeSheet;
+  $('shOk').onclick=()=>{
+    if(!cur.url){const u=normUrl($('shUrl').value);if(!u){toast('Sayt manzilini yozing');return}cur.url=u}
+    for(const x of rows)cur.accounts.push({id:uid(),url:'',name:x.name,login:x.login,pass:x.pass});
+    save();closeSheet();renderClass();toast(`${rows.length} ta akkaunt qo'shildi`);
+  };
+};
 window.onExported=ok=>toast(ok?'Zaxira saqlandi':'Saqlanmadi');
 
 /* ---- yangilanish ---- */
