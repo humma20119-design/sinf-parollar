@@ -114,7 +114,7 @@ label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:14px
 const A=window.Android||{
   load:()=>localStorage.getItem('sinf_test')||'{"classes":[]}',save:j=>localStorage.setItem('sinf_test',j),
   open:(u,l,p,n)=>console.log('open',u,l,n),openGrid:(j,t)=>console.log('grid',t,j),openGridAuto:(j,t)=>console.log('auto',t,j),openGridSeq:(j,t)=>console.log('seq',t,j),copy:t=>navigator.clipboard&&navigator.clipboard.writeText(t),pickSheet:()=>console.log('pick'),
-  exportBackup:j=>console.log('export',j.length),snapshots:()=>'[{"key":"snap_20261205","date":"05.12.2026","classes":2,"accounts":30}]',restoreSnapshot:k=>console.log(k),lastCrash:()=>'',clearCrash:()=>{},version:()=>'test',importBackup:()=>{},openUrl:u=>console.log(u)};
+  exportBackup:j=>console.log('export',j.length),snapshots:()=>'[{"key":"snap_20261205","date":"05.12.2026","classes":2,"accounts":30}]',restoreSnapshot:k=>console.log(k),lastCrash:()=>'',clearCrash:()=>{},version:()=>'test',importBackup:()=>{},installUpdate:u=>console.log('install',u),openUrl:u=>console.log(u)};
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -380,7 +380,7 @@ window.onSheetRows=function(json){
 window.onExported=ok=>toast(ok?'Zaxira saqlandi':'Saqlanmadi');
 
 /* ---- yangilanish ---- */
-window.showUpdate=(name,url)=>{$('updText').textContent=`Yangi versiya: ${name}`;$('upd').classList.remove('hide');$('updBtn').onclick=()=>A.openUrl(url)};
+window.showUpdate=(name,url)=>{$('updText').textContent=`Yangi versiya: ${name}`;$('upd').classList.remove('hide');$('updBtn').onclick=()=>{if(A.installUpdate)A.installUpdate(url);else A.openUrl(url)}};
 
 /* ---- navigatsiya ---- */
 $('fab').onclick=()=>cur?accForm(null):classForm(null);

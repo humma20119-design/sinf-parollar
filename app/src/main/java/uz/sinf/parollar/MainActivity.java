@@ -9,6 +9,16 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Environment;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.provider.Settings;
+
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+
+import java.io.File;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PersistableBundle;
@@ -286,6 +296,78 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> web.evaluateJavascript(code, null));
     }
 
+    // ------------------------------------------------ bir tugmali yangilash
+    private long updateDownloadId = -1;
+
+    private void installUpdate(String url) {
+        if (url == null || !url.startsWith("https://")) {
+            openUpdatePage(url);
+            return;
+        }
+        try {
+            File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            File apk = new File(dir, "svu-update.apk");
+            if (apk.exists()) apk.delete();
+
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+            r.setTitle("SVU yangilanmoqda");
+            r.setMimeType("application/vnd.android.package-archive");
+            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
+            r.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "svu-update.apk");
+
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            updateDownloadId = dm.enqueue(r);
+            Toast.makeText(this, "Yangilanish yuklab olinmoqda…", Toast.LENGTH_SHORT).show();
+
+            BroadcastReceiver rec = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context ctx, Intent intent) {
+                    long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                    if (id != updateDownloadId) return;
+                    try { unregisterReceiver(this); } catch (Exception ignored) {}
+                    installApk(apk);
+                }
+            };
+            ContextCompat.registerReceiver(this, rec,
+                    new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+                    ContextCompat.RECEIVER_EXPORTED);
+        } catch (Exception e) {
+            openUpdatePage(url);
+        }
+    }
+
+    private void installApk(File apk) {
+        if (apk == null || !apk.exists()) {
+            toast("Yangilanish yuklanmadi");
+            return;
+        }
+        // Android 8+: noma'lum manbadan o'rnatishga ruxsat kerak
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            toast("Ilovaga o'rnatishga ruxsat bering, so'ng «Yangilash»ni qayta bosing");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            toast("O'rnatib bo'lmadi");
+        }
+    }
+
+    private void openUpdatePage(String url) {
+        if (url != null && url.startsWith("https://")) {
+            runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))));
+        }
+    }
+
     private void toast(String t) {
         runOnUiThread(() -> Toast.makeText(this, t, Toast.LENGTH_SHORT).show());
     }
@@ -445,6 +527,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String version() {
             return BuildInfo.version(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void installUpdate(String url) {
+            runOnUiThread(() -> installUpdate(url));
         }
 
         @JavascriptInterface
