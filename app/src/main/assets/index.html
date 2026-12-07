@@ -278,12 +278,14 @@ $('menuBtn').onclick=()=>{
     <button class="btn" id="mExp" type="button">Zaxira faylga saqlash</button>
     <button class="btn" id="mImp" type="button">Zaxira fayldan tiklash</button>
     <button class="btn" id="mSnap" type="button">Avtomatik nusxalar (oxirgi 7 kun)</button>
+    <button class="btn" id="mShare" type="button">Ilova havolasini nusxalash</button>
     <button class="btn" id="mTos" type="button">Foydalanish shartlari va maxfiylik</button></div>
     <p class="hint" style="margin-top:14px">Versiya ${esc(A.version?A.version():'')}. Zaxira faylda parollar ochiq yoziladi — uni hech kimga yubormang. Telefonni almashtirsangiz yoki ilovani qayta o'rnatsangiz, shu fayl orqali tiklaysiz.</p>`);
   $('mExp').onclick=()=>{closeSheet();A.exportBackup(JSON.stringify({app:'sinf-parollar',v:2,date:new Date().toLocaleString(),...data},null,1))};
   $('mImp').onclick=()=>{closeSheet();A.importBackup()};
   $('mSnap').onclick=showSnapshots;
   $('mTos').onclick=()=>{closeSheet();showTerms(false)};
+  $('mShare').onclick=()=>{copy('https://github.com/humma20119-design/sinf-parollar/releases/latest/download/app-release.apk','Havola nusxalandi — endi yuboring');};
 };
 window.onImport=txt=>{
   let d;try{d=JSON.parse(txt);if(!Array.isArray(d.classes))throw 0}catch(e){toast('Bu zaxira fayl emas');return}
