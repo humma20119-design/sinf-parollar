@@ -15,6 +15,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.graphics.drawable.GradientDrawable;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -95,6 +96,7 @@ public class GridActivity extends Activity {
     // Ketma-ket (bittadan) rejim
     private boolean seqMode = false;
     private long holdUntil = 0, leavingAt = 0;
+    private int seqReloads = 0;
     private int savedPerPage = 4;
     private FrameLayout stage;
     private WebView overlay;
@@ -232,6 +234,8 @@ public class GridActivity extends Activity {
         completeAt = 0;
         holdUntil = 0;
         leavingAt = 0;
+        seqReloads = 0;
+        if (seqMode) applySeqLayout();
         destroyTiles();
         pageLabel.setText((page + 1) + "/" + pageCount());
 
@@ -649,8 +653,34 @@ public class GridActivity extends Activity {
         perPage = savedPerPage;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         showOverlay(false);
+        resetSeqLayout();
         showPage(0);
         updateRunTitle();
+    }
+
+    /** Seq rejimida: haqiqiy sayt o'ng yuqori burchakda kichik oynachada ko'rinadi. */
+    private void applySeqLayout() {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(150), dp(224));
+        lp.gravity = Gravity.END | Gravity.TOP;
+        lp.setMargins(0, dp(10), dp(10), 0);
+        body.setLayoutParams(lp);
+        GradientDrawable frame = new GradientDrawable();
+        frame.setColor(Color.WHITE);
+        frame.setCornerRadius(dp(14));
+        frame.setStroke(dp(2), Color.parseColor("#ffffff"));
+        body.setBackground(frame);
+        body.setClipToOutline(true);
+        body.setElevation(dp(10));
+        body.setPadding(dp(3), dp(3), dp(3), dp(3));
+    }
+
+    private void resetSeqLayout() {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        body.setLayoutParams(lp);
+        body.setBackground(null);
+        body.setElevation(0);
+        body.setPadding(0, 0, 0, 0);
     }
 
     private void seqStep(long now) {
@@ -689,7 +719,18 @@ public class GridActivity extends Activity {
         }
         if (holdUntil == 0) holdUntil = now + seqHoldSec() * 1000L;   // kirgach, ushlab turish boshlanadi
         if (now < holdUntil) {
-            overlayUpdate(t, "in", (int) ((holdUntil - now + 999) / 1000));
+            int hold = seqHoldSec();
+            int sec = (int) ((holdUntil - now + 999) / 1000);
+            int elapsed = hold - sec;
+            // 1 daqiqa ichida sahifani ikki marta yangilaymiz
+            if (seqReloads < 1 && elapsed >= hold / 3) {
+                seqReloads = 1;
+                if (t.web != null) t.web.reload();
+            } else if (seqReloads < 2 && elapsed >= hold * 2 / 3) {
+                seqReloads = 2;
+                if (t.web != null) t.web.reload();
+            }
+            overlayUpdate(t, "in", sec);
             return;
         }
         // Vaqt tugadi — chiqamiz
@@ -704,6 +745,7 @@ public class GridActivity extends Activity {
         overlayDone();
         handler.postDelayed(() -> {
             showOverlay(false);
+            resetSeqLayout();
             showPage(0);
             showResultDialog();
         }, 1600);
@@ -717,7 +759,7 @@ public class GridActivity extends Activity {
                 overlay.setBackgroundColor(Color.parseColor("#122a21"));
                 overlay.getSettings().setJavaScriptEnabled(true);
                 overlay.setWebViewClient(new WebViewClient());
-                stage.addView(overlay, new FrameLayout.LayoutParams(
+                stage.addView(overlay, 0, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             }
             overlay.loadUrl("file:///android_asset/seq.html");
