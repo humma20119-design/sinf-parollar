@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Ketma-ket</title>
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{height:100%}
+body{font:16px/1.4 system-ui,Roboto,sans-serif;color:#eaf3ee;
+  background:radial-gradient(120% 80% at 50% 0%,#2a6b4f 0%,#1b3f30 60%,#122a21 100%);
+  display:flex;flex-direction:column;overflow:hidden}
+.top{padding:14px 16px 0;display:flex;align-items:center;gap:8px;font-size:13px;color:#bcd6c8;letter-spacing:.5px}
+.top b{color:#fff;font-weight:800;letter-spacing:1px}
+.dot{width:7px;height:7px;border-radius:50%;background:#7fe0b0;box-shadow:0 0 10px #7fe0b0;animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.25}}
+.mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:16px}
+.ring{position:relative;width:200px;height:200px}
+.ring svg{transform:rotate(-90deg)}
+.track{fill:none;stroke:#ffffff22;stroke-width:12}
+.prog{fill:none;stroke:#7fe0b0;stroke-width:12;stroke-linecap:round;
+  transition:stroke-dashoffset 1s linear,stroke .3s}
+.ava{position:absolute;inset:26px;border-radius:50%;
+  background:linear-gradient(145deg,#ffffff,#d7e8df);color:#1b4d3a;
+  display:flex;align-items:center;justify-content:center;font-size:52px;font-weight:800;
+  box-shadow:inset 0 2px 6px #fff, 0 6px 20px #0004;transition:transform .35s}
+.name{font-size:26px;font-weight:800;text-align:center;text-wrap:balance;min-height:32px;
+  transition:opacity .3s,transform .3s}
+.pill{display:inline-flex;align-items:center;gap:9px;padding:9px 18px;border-radius:999px;
+  background:#ffffff18;font-weight:700;font-size:17px;min-height:42px;transition:background .3s,color .3s}
+.pill .sp{width:16px;height:16px;border-radius:50%;border:3px solid #ffffff55;border-top-color:#fff;
+  animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pill.ok{background:#7fe0b022;color:#9af0c4}
+.pill.fail{background:#ff6a5022;color:#ffb3a3}
+.pill.out{background:#ffffff14;color:#cfe6da}
+.center-sec{font-size:40px;font-weight:800;line-height:1;color:#fff}
+.center-sec small{display:block;font-size:13px;font-weight:600;color:#bcd6c8;margin-top:4px}
+.check{width:64px;height:64px}
+.check circle{fill:none;stroke:#7fe0b0;stroke-width:6;stroke-dasharray:201;stroke-dashoffset:201;animation:draw .5s ease forwards}
+.check path{fill:none;stroke:#7fe0b0;stroke-width:7;stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:60;stroke-dashoffset:60;animation:draw .4s .25s ease forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.pop{animation:pop .4s ease}
+@keyframes pop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.1)}100%{transform:scale(1);opacity:1}}
+.bottom{padding:0 18px 26px}
+.bar{height:10px;border-radius:6px;background:#ffffff1f;overflow:hidden}
+.bar > i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#4fc98f,#7fe0b0);
+  width:0;transition:width .5s ease}
+.cap{display:flex;justify-content:space-between;margin-top:8px;font-size:14px;color:#cfe6da}
+.cap b{color:#fff}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="top"><span class="dot"></span><b>SVU</b><span>· Ketma-ket kirish</span></div>
+
+<div class="mid">
+  <div class="ring">
+    <svg width="200" height="200" viewBox="0 0 200 200">
+      <circle class="track" cx="100" cy="100" r="88"></circle>
+      <circle class="prog" id="prog" cx="100" cy="100" r="88" stroke-dasharray="552.9" stroke-dashoffset="552.9"></circle>
+    </svg>
+    <div class="ava" id="ava">—</div>
+  </div>
+  <div class="name" id="name">Tayyorlanmoqda…</div>
+  <div class="pill" id="pill"><span class="sp"></span><span id="pillText">Kirilmoqda…</span></div>
+</div>
+
+<div class="bottom">
+  <div class="bar"><i id="barFill"></i></div>
+  <div class="cap"><span id="capL">0 / 0</span><span id="capR"><b>0</b> kirdi</span></div>
+</div>
+
+<script>
+{
+const C=2*Math.PI*88;            // ring aylanasi uzunligi
+const $=id=>document.getElementById(id);
+$('prog').setAttribute('stroke-dasharray',C.toFixed(1));
+$('prog').setAttribute('stroke-dashoffset',C.toFixed(1));
+let lastName='';
+
+function initials(n){
+  const p=(n||'').trim().split(/\s+/);
+  let s=(p[0]||'')[0]||'';
+  if(p.length>1)s+=(p[1]||'')[0]||'';
+  return s.toUpperCase()||'•';
+}
+function setRing(frac,color){
+  frac=Math.max(0,Math.min(1,frac));
+  $('prog').style.stroke=color;
+  $('prog').style.strokeDashoffset=(C*(1-frac)).toFixed(1);
+}
+
+window.seqUpdate=function(j){
+  const s=typeof j==='string'?JSON.parse(j):j;
+  // ism almashganda avatar yangilanadi
+  if(s.name!==lastName){
+    lastName=s.name;
+    $('name').textContent=s.name||'';
+    const a=$('ava');a.textContent=initials(s.name);
+    a.classList.remove('pop');void a.offsetWidth;a.classList.add('pop');
+  }
+  $('capL').textContent=(s.index+1)+' / '+s.total;
+  $('capR').innerHTML='<b>'+s.ok+'</b> kirdi';
+  $('barFill').style.width=(s.total?Math.round(s.index/s.total*100):0)+'%';
+
+  const pill=$('pill');pill.className='pill';
+  const av=$('ava');
+  if(s.phase==='login'){
+    pill.innerHTML='<span class="sp"></span><span>Kirilmoqda…</span>';
+    av.innerHTML=initials(s.name);av.style.transform='';
+    setRing(0,'#7fe0b0');
+  }else if(s.phase==='in'){
+    pill.classList.add('ok');
+    pill.innerHTML='<span>✓ Kirdi · chiqishiga</span>';
+    av.innerHTML='<div class="center-sec">'+s.sec+'<small>soniya</small></div>';
+    setRing(s.hold?s.sec/s.hold:0,'#7fe0b0');
+  }else if(s.phase==='out'){
+    pill.classList.add('out');
+    pill.innerHTML='<span>↩ Chiqildi</span>';
+    av.style.transform='scale(.9)';
+    setRing(0,'#9fb8ab');
+  }else if(s.phase==='fail'){
+    pill.classList.add('fail');
+    pill.innerHTML='<span>✗ Kira olmadi</span>';
+    av.innerHTML=initials(s.name);
+    setRing(1,'#ff6a50');
+  }else if(s.phase==='done'){
+    $('name').textContent='Tugadi';
+    pill.classList.add('ok');
+    pill.innerHTML='<span>✓ '+s.ok+' / '+s.total+' kirdi</span>';
+    av.innerHTML='<svg class="check" viewBox="0 0 70 70"><circle cx="35" cy="35" r="32"/><path d="M20 37 l10 10 l20 -24"/></svg>';
+    setRing(1,'#7fe0b0');
+    $('barFill').style.width='100%';
+    $('capL').textContent=s.total+' / '+s.total;
+  }
+};
+}
+</script>
+</body>
+</html>

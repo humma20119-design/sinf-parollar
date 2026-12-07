@@ -14,6 +14,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -93,8 +94,10 @@ public class GridActivity extends Activity {
     private long pageStart = 0, completeAt = 0;
     // Ketma-ket (bittadan) rejim
     private boolean seqMode = false;
-    private long holdUntil = 0;
+    private long holdUntil = 0, leavingAt = 0;
     private int savedPerPage = 4;
+    private FrameLayout stage;
+    private WebView overlay;
     private Tile expanded;
     private final Set<String> onceDone = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -189,8 +192,10 @@ public class GridActivity extends Activity {
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
 
+        stage = new FrameLayout(this);
+        stage.addView(body, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(bar);
-        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
         showPage(0);
@@ -226,6 +231,7 @@ public class GridActivity extends Activity {
         pageStart = SystemClock.elapsedRealtime();
         completeAt = 0;
         holdUntil = 0;
+        leavingAt = 0;
         destroyTiles();
         pageLabel.setText((page + 1) + "/" + pageCount());
 
@@ -632,6 +638,7 @@ public class GridActivity extends Activity {
         seqMode = true;
         running = false;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        showOverlay(true);
         showPage(0);
         int mins = Math.max(1, Math.round(accounts.size() * (seqHoldSec() + 12) / 60f));
         Toast.makeText(this, "Ketma-ket boshlandi — taxminan " + mins + " daqiqa", Toast.LENGTH_LONG).show();
@@ -641,6 +648,7 @@ public class GridActivity extends Activity {
         seqMode = false;
         perPage = savedPerPage;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        showOverlay(false);
         showPage(0);
         updateRunTitle();
     }
@@ -648,44 +656,109 @@ public class GridActivity extends Activity {
     private void seqStep(long now) {
         if (tiles.isEmpty()) return;
         Tile t = tiles.get(0);
+
+        // "Chiqildi" lavhasini bir oz ko'rsatib, keyin keyingisiga o'tamiz
+        if (leavingAt > 0) {
+            if (now < leavingAt) return;
+            leavingAt = 0;
+            wipe(t.acc);
+            loggedIn.remove(t.acc.id);
+            if (page + 1 < runPages) {
+                showPage(page + 1);
+            } else {
+                finishSeqRun();
+            }
+            return;
+        }
+
         boolean haveResult = result.containsKey(t.acc.id);
         if (!haveResult) {
             if (now - pageStart < PAGE_TIMEOUT) {        // hali kirishga urinilmoqda
-                seqTitle(t, -1);
+                overlayUpdate(t, "login", 0);
                 return;
             }
             result.put(t.acc.id, FAIL);
             reason.put(t.acc.id, loggedIn.contains(t.acc.id)
                     ? "javob kelmadi" : "login maydoni topilmadi yoki sayt ochilmadi");
-            haveResult = true;
         }
-        if (holdUntil == 0) {
-            // Natija aniqlandi — endi ushlab turish vaqti boshlanadi
-            holdUntil = (result.get(t.acc.id) == FAIL) ? now : now + seqHoldSec() * 1000L;
-        }
-        if (now < holdUntil) {
-            seqTitle(t, (int) ((holdUntil - now + 999) / 1000));
+        boolean fail = result.get(t.acc.id) == FAIL;
+        if (fail) {
+            overlayUpdate(t, "fail", 0);
+            leavingAt = now + 1600;
             return;
         }
-        // Vaqt tugadi — chiqamiz va keyingisiga o'tamiz
-        wipe(t.acc);
-        loggedIn.remove(t.acc.id);
-        if (page + 1 < runPages) {
-            showPage(page + 1);        // holdUntil, pageStart avtomatik tozalanadi
-        } else {
-            seqMode = false;
-            perPage = savedPerPage;
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (holdUntil == 0) holdUntil = now + seqHoldSec() * 1000L;   // kirgach, ushlab turish boshlanadi
+        if (now < holdUntil) {
+            overlayUpdate(t, "in", (int) ((holdUntil - now + 999) / 1000));
+            return;
+        }
+        // Vaqt tugadi — chiqamiz
+        overlayUpdate(t, "out", 0);
+        leavingAt = now + 1100;
+    }
+
+    private void finishSeqRun() {
+        seqMode = false;
+        perPage = savedPerPage;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        overlayDone();
+        handler.postDelayed(() -> {
+            showOverlay(false);
             showPage(0);
             showResultDialog();
+        }, 1600);
+    }
+
+    // ------------------------------------------------ animatsion ekran (overlay)
+    private void showOverlay(boolean show) {
+        if (show) {
+            if (overlay == null) {
+                overlay = new WebView(this);
+                overlay.setBackgroundColor(Color.parseColor("#122a21"));
+                overlay.getSettings().setJavaScriptEnabled(true);
+                overlay.setWebViewClient(new WebViewClient());
+                stage.addView(overlay, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            overlay.loadUrl("file:///android_asset/seq.html");
+            overlay.setVisibility(View.VISIBLE);
+        } else if (overlay != null) {
+            overlay.setVisibility(View.GONE);
+            overlay.loadUrl("about:blank");
         }
     }
 
-    private void seqTitle(Tile t, int secLeft) {
-        if (titleView == null) return;
-        String base = (page + 1) + "/" + accounts.size() + " · " + t.acc.name;
-        if (secLeft < 0) titleView.setText(base + " · kirilmoqda…");
-        else titleView.setText(base + " · chiqishiga " + secLeft + "s");
+    private void overlayUpdate(Tile t, String phase, int sec) {
+        if (titleView != null) {
+            titleView.setText((page + 1) + "/" + accounts.size()
+                    + ("in".equals(phase) ? " · chiqishiga " + sec + "s" : ""));
+        }
+        if (overlay == null) return;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("name", t.acc.name);
+            o.put("phase", phase);
+            o.put("sec", sec);
+            o.put("hold", seqHoldSec());
+            o.put("index", page);
+            o.put("total", accounts.size());
+            o.put("ok", okCount());
+            overlay.evaluateJavascript("window.seqUpdate && seqUpdate(" + o + ")", null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void overlayDone() {
+        if (overlay == null) return;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("phase", "done");
+            o.put("ok", okCount());
+            o.put("total", accounts.size());
+            o.put("index", accounts.size() - 1);
+            overlay.evaluateJavascript("window.seqUpdate && seqUpdate(" + o + ")", null);
+        } catch (Exception ignored) {
+        }
     }
 
     // ------------------------------------------------ menyular
@@ -862,6 +935,10 @@ public class GridActivity extends Activity {
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         destroyTiles();
+        if (overlay != null) {
+            overlay.destroy();
+            overlay = null;
+        }
         for (Acc a : accounts) wipe(a);
         super.onDestroy();
     }
