@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.graphics.drawable.GradientDrawable;
+import android.view.MotionEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -99,7 +100,10 @@ public class GridActivity extends Activity {
     private int seqReloads = 0;
     private int savedPerPage = 4;
     private FrameLayout stage;
+    private FrameLayout bodyWrap;
+    private View dragHandle, resizeHandle;
     private WebView overlay;
+    private int seqX = -1, seqY = -1, seqW = 0, seqH = 0;
     private Tile expanded;
     private final Set<String> onceDone = new HashSet<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -195,7 +199,9 @@ public class GridActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
 
         stage = new FrameLayout(this);
-        stage.addView(body, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        bodyWrap = new FrameLayout(this);
+        bodyWrap.addView(body, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        stage.addView(bodyWrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(bar);
         root.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
@@ -319,6 +325,13 @@ public class GridActivity extends Activity {
         WebViewCompat.setProfile(w, profileName(a));
         Web.tune(w);
         w.getSettings().setBlockNetworkImage(lightMode());
+        if (seqMode) {
+            WebSettings ds = w.getSettings();
+            ds.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+            ds.setUseWideViewPort(true);
+            ds.setLoadWithOverviewMode(true);
+            w.setInitialScale(0);     // overview rejimi: sahifa to'liq kichraytirilib ko'rinadi
+        }
         w.addJavascriptInterface(new TileBridge(t), "SinfBridge");
         w.setOnTouchListener((v, e) -> {
             t.lastTouch = SystemClock.elapsedRealtime();
@@ -658,29 +671,88 @@ public class GridActivity extends Activity {
         updateRunTitle();
     }
 
-    /** Seq rejimida: haqiqiy sayt o'ng yuqori burchakda kichik oynachada ko'rinadi. */
+    /** Seq rejimida: haqiqiy sayt suriladigan, kattalashtiriladigan kichik oynachada ko'rinadi. */
     private void applySeqLayout() {
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(150), dp(224));
-        lp.gravity = Gravity.END | Gravity.TOP;
-        lp.setMargins(0, dp(10), dp(10), 0);
-        body.setLayoutParams(lp);
+        if (seqW == 0) { seqW = dp(180); seqH = dp(270); }
         GradientDrawable frame = new GradientDrawable();
         frame.setColor(Color.WHITE);
         frame.setCornerRadius(dp(14));
-        frame.setStroke(dp(2), Color.parseColor("#ffffff"));
-        body.setBackground(frame);
-        body.setClipToOutline(true);
-        body.setElevation(dp(10));
-        body.setPadding(dp(3), dp(3), dp(3), dp(3));
+        bodyWrap.setBackground(frame);
+        bodyWrap.setClipToOutline(true);
+        bodyWrap.setElevation(dp(12));
+        bodyWrap.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        if (dragHandle == null) {
+            // Yuqori chizig'idan ushlab surish
+            dragHandle = new View(this);
+            final float[] d = new float[4];
+            dragHandle.setOnTouchListener((v, e) -> {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        d[0] = e.getRawX(); d[1] = e.getRawY(); d[2] = seqX; d[3] = seqY; return true;
+                    case MotionEvent.ACTION_MOVE:
+                        seqX = (int) (d[2] + (e.getRawX() - d[0]));
+                        seqY = (int) (d[3] + (e.getRawY() - d[1]));
+                        positionCard(); return true;
+                }
+                return false;
+            });
+            // Pastki-o'ng burchakdan ushlab kattalashtirish
+            resizeHandle = new View(this);
+            GradientDrawable rb = new GradientDrawable();
+            rb.setColor(Color.parseColor("#1F4D3A"));
+            rb.setCornerRadius(dp(8));
+            resizeHandle.setBackground(rb);
+            final float[] z = new float[4];
+            resizeHandle.setOnTouchListener((v, e) -> {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        z[0] = e.getRawX(); z[1] = e.getRawY(); z[2] = seqW; z[3] = seqH; return true;
+                    case MotionEvent.ACTION_MOVE:
+                        seqW = (int) (z[2] + (e.getRawX() - z[0]));
+                        seqH = (int) (z[3] + (e.getRawY() - z[1]));
+                        positionCard(); return true;
+                }
+                return false;
+            });
+        }
+        FrameLayout.LayoutParams dh = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+        dh.gravity = Gravity.TOP;
+        if (dragHandle.getParent() == null) bodyWrap.addView(dragHandle, dh); else dragHandle.setLayoutParams(dh);
+        FrameLayout.LayoutParams rh = new FrameLayout.LayoutParams(dp(30), dp(30));
+        rh.gravity = Gravity.END | Gravity.BOTTOM;
+        rh.setMargins(0, 0, dp(2), dp(2));
+        if (resizeHandle.getParent() == null) bodyWrap.addView(resizeHandle, rh); else resizeHandle.setLayoutParams(rh);
+        dragHandle.setVisibility(View.VISIBLE);
+        resizeHandle.setVisibility(View.VISIBLE);
+        positionCard();
+    }
+
+    private void positionCard() {
+        int sw = stage.getWidth(), sh = stage.getHeight();
+        if (sw == 0 || sh == 0) { stage.post(this::positionCard); return; }
+        seqW = Math.max(dp(120), Math.min(seqW, sw));
+        seqH = Math.max(dp(150), Math.min(seqH, sh));
+        if (seqX < 0) seqX = sw - seqW - dp(10);
+        if (seqY < 0) seqY = dp(8);
+        seqX = Math.max(0, Math.min(seqX, sw - seqW));
+        seqY = Math.max(0, Math.min(seqY, sh - seqH));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(seqW, seqH);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.leftMargin = seqX;
+        lp.topMargin = seqY;
+        bodyWrap.setLayoutParams(lp);
     }
 
     private void resetSeqLayout() {
+        if (dragHandle != null) dragHandle.setVisibility(View.GONE);
+        if (resizeHandle != null) resizeHandle.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        body.setLayoutParams(lp);
-        body.setBackground(null);
-        body.setElevation(0);
-        body.setPadding(0, 0, 0, 0);
+        bodyWrap.setLayoutParams(lp);
+        bodyWrap.setBackground(null);
+        bodyWrap.setElevation(0);
+        bodyWrap.setPadding(0, 0, 0, 0);
     }
 
     private void seqStep(long now) {
