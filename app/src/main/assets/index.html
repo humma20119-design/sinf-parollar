@@ -68,6 +68,11 @@ label{display:block;font-size:14px;font-weight:700;color:var(--mute);margin:14px
 .sheet .row .btn{flex:1 1 130px}
 .menu .btn{width:100%;justify-content:flex-start;margin-top:8px;border:0;background:var(--soft)}
 .pw{display:flex;gap:6px}.pw input{flex:1}.pw .btn{flex:none}
+.tos{font-size:14px;line-height:1.55;color:var(--ink)}
+.tos h2{font-size:17px;margin:18px 0 6px;color:var(--green)}
+.tos .t-upd{color:var(--mute);font-size:13px;margin:0 0 6px}
+.tos ol{margin:0;padding-left:20px}
+.tos li{margin-bottom:7px}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;font-weight:700;z-index:30;max-width:90vw;text-align:center}
 </style>
 </head>
@@ -272,11 +277,13 @@ $('menuBtn').onclick=()=>{
   openSheet(`<h3>Menyu</h3><p class="hint">${data.classes.length} ta sinf, ${total} ta akkaunt</p><div class="menu">
     <button class="btn" id="mExp" type="button">Zaxira faylga saqlash</button>
     <button class="btn" id="mImp" type="button">Zaxira fayldan tiklash</button>
-    <button class="btn" id="mSnap" type="button">Avtomatik nusxalar (oxirgi 7 kun)</button></div>
+    <button class="btn" id="mSnap" type="button">Avtomatik nusxalar (oxirgi 7 kun)</button>
+    <button class="btn" id="mTos" type="button">Foydalanish shartlari va maxfiylik</button></div>
     <p class="hint" style="margin-top:14px">Versiya ${esc(A.version?A.version():'')}. Zaxira faylda parollar ochiq yoziladi — uni hech kimga yubormang. Telefonni almashtirsangiz yoki ilovani qayta o'rnatsangiz, shu fayl orqali tiklaysiz.</p>`);
   $('mExp').onclick=()=>{closeSheet();A.exportBackup(JSON.stringify({app:'sinf-parollar',v:2,date:new Date().toLocaleString(),...data},null,1))};
   $('mImp').onclick=()=>{closeSheet();A.importBackup()};
   $('mSnap').onclick=showSnapshots;
+  $('mTos').onclick=()=>{closeSheet();showTerms(false)};
 };
 window.onImport=txt=>{
   let d;try{d=JSON.parse(txt);if(!Array.isArray(d.classes))throw 0}catch(e){toast('Bu zaxira fayl emas');return}
@@ -303,6 +310,49 @@ function showCrash(){
   $('crCopy').onclick=()=>{copy(c,'Nusxalandi');A.clearCrash();closeSheet()};
   $('crNo').onclick=()=>{A.clearCrash();closeSheet()};
 }
+
+const TERMS_HTML=`
+<h2>Foydalanish shartlari</h2>
+<p class="t-upd">SVU — sinf akkauntlarini boshqarish ilovasi</p>
+<ol>
+<li><b>Umumiy.</b> SVU ilovasi login va parollarni xavfsiz saqlash hamda saytlarga kirishni osonlashtirish uchun mo'ljallangan yordamchi vositadir.</li>
+<li><b>Javobgarlik.</b> Ilovadan foydalanuvchi o'z xatti-harakatlari uchun to'liq javobgardir.</li>
+<li><b>Uchinchi tomon saytlari.</b> Foydalanuvchi ilova orqali kiradigan har bir sayt yoki platformaning o'z foydalanish shartlariga rioya qilishi shart. Ayrim platformalar avtomatik kirishni yoki boshqa foydalanuvchi akkauntiga kirishni cheklashi yoki taqiqlashi mumkin. Bunday hollarda butun javobgarlik foydalanuvchi zimmasiga tushadi.</li>
+<li><b>Qonuniylik.</b> Ilovadan qonunga xilof, firibgarlik yoki boshqalar huquqiga tajovuz qiluvchi maqsadlarda foydalanish taqiqlanadi.</li>
+<li><b>Kafolat yo'qligi.</b> Ilova "qanday bo'lsa shundayligicha" taqdim etiladi. Uning uzluksiz yoki xatosiz ishlashi kafolatlanmaydi.</li>
+</ol>
+
+<h2>Maxfiylik siyosati</h2>
+<ol>
+<li><b>Ma'lumot qayerda saqlanadi.</b> Barcha ma'lumotlar (sinflar, loginlar, parollar) faqat sizning qurilmangizda, shifrlangan holda saqlanadi.</li>
+<li><b>Server yo'q.</b> Hech qanday ma'lumot serverga yuborilmaydi, yig'ilmaydi va uchinchi shaxslarga berilmaydi. Ishlab chiquvchi sizning parollaringizni ko'ra olmaydi.</li>
+<li><b>Internet.</b> Ilova internetga faqat ikki holatda ulanadi: (a) siz ochgan saytlarni ko'rsatish uchun; (b) yangi versiyani tekshirish uchun (GitHub).</li>
+<li><b>Zaxira nusxa.</b> Zaxira faylni siz o'zingiz tanlagan joyga saqlaysiz. Unda parollar ochiq yoziladi, shuning uchun uni himoyalash sizning zimmangizda.</li>
+<li><b>Ma'lumotni o'chirish.</b> Ma'lumotlarni istalgan vaqtda ilovani o'chirish yoki qurilma sozlamalaridan ilova ma'lumotlarini tozalash orqali butunlay o'chirishingiz mumkin.</li>
+</ol>
+
+<h2>Mas'uliyatdan voz kechish</h2>
+<ol>
+<li>Ishlab chiquvchi (administratsiya) ilovadan <b>noqonuniy</b> yoki uchinchi tomon platformalari qoidalariga <b>zid</b> foydalanish natijasida kelib chiqadigan hech qanday oqibat uchun javobgar emas.</li>
+<li>Akkauntlarning bloklanishi, ma'lumotlarning yo'qolishi, moddiy yoki ma'naviy zarar va boshqa oqibatlar uchun javobgarlik to'liq foydalanuvchi zimmasida.</li>
+<li>Ilovadan foydalanishni boshlagan paytdan e'tiboran foydalanuvchi ushbu shartlarga rozi bo'lgan hisoblanadi.</li>
+</ol>`;
+
+function showTerms(firstTime){
+  openSheet(`<h3>Shartlar va maxfiylik</h3>
+    <div class="tos">${TERMS_HTML}</div>
+    ${firstTime
+      ? '<div class="row"><button class="btn pri" id="tosOk" type="button">Roziman va davom etaman</button></div>'
+      : '<div class="row"><button class="btn" id="tosClose" type="button">Yopish</button></div>'}`);
+  $('sheet').scrollTop=0;
+  if(firstTime){
+    $('scrim').onclick=null;
+    $('tosOk').onclick=()=>{data.accepted=true;save();$('scrim').onclick=closeSheet;closeSheet()};
+  }else{
+    $('tosClose').onclick=closeSheet;
+  }
+}
+
 window.onExported=ok=>toast(ok?'Zaxira saqlandi':'Saqlanmadi');
 
 /* ---- yangilanish ---- */
@@ -314,7 +364,8 @@ $('backBtn').onclick=renderClasses;
 window.goBack=()=>{if(!$('sheet').classList.contains('hide')){closeSheet();return true}if(cur){renderClasses();return true}return false};
 
 renderClasses();
-setTimeout(showCrash,400);
+if(!data.accepted)setTimeout(()=>showTerms(true),300);
+else setTimeout(showCrash,400);
 }
 </script>
 </body>
