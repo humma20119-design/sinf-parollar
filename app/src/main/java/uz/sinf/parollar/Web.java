@@ -40,6 +40,26 @@ final class Web {
         w.setScrollBarStyle(WebView.SCROLLBARS_INSIDE_OVERLAY);
     }
 
+    /**
+     * Sayt manzili + login bo'yicha barqaror profil nomi (har akkauntga alohida, saqlanadigan sessiya).
+     * Bitta oynali brauzer ham, jadval rejimi ham shu nomni ishlatadi — sessiya ikkalasida umumiy.
+     * null — qurilmadagi WebView profillarni qo'llamaydi.
+     */
+    static String profileFor(String url, String login) {
+        try {
+            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return null;
+            String host = "";
+            try { host = Uri.parse(url).getHost(); } catch (Exception ignored) {}
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] h = md.digest(((host == null ? "" : host) + "|" + (login == null ? "" : login)).getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder("one_");
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", h[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** Ilova o'zi ochadigan sahifami (xato sahifasi va h.k.). */
     static boolean isInternal(String url) {
         return url == null || url.startsWith("about:") || url.startsWith("data:");

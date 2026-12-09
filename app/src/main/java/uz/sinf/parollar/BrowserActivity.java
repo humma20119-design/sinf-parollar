@@ -81,7 +81,7 @@ public class BrowserActivity extends Activity {
         login = getIntent().getStringExtra("login");
         pass = getIntent().getStringExtra("pass");
 
-        profile = profileFor(url, login);
+        profile = Web.profileFor(url, login);
         if (profile == null) wipeSession();   // eski WebView: avvalgidek har safar toza
 
         LinearLayout root = new LinearLayout(this);
@@ -306,22 +306,6 @@ public class BrowserActivity extends Activity {
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
-    }
-
-    /** Sayt manzili + login bo'yicha barqaror profil nomi (har akkauntga alohida sessiya). */
-    private static String profileFor(String url, String login) {
-        try {
-            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return null;
-            String host = "";
-            try { host = Uri.parse(url).getHost(); } catch (Exception ignored) {}
-            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
-            byte[] h = md.digest(((host == null ? "" : host) + "|" + (login == null ? "" : login)).getBytes("UTF-8"));
-            StringBuilder sb = new StringBuilder("one_");
-            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", h[i]));
-            return sb.toString();
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     private CookieManager cookieManager() {

@@ -219,7 +219,8 @@ public class GridActivity extends Activity {
 
     // ------------------------------------------------ profillar
     private String profileName(Acc a) {
-        return "acc_" + a.id;
+        String p = Web.profileFor(a.url, a.login);
+        return p != null ? p : "acc_" + a.id;
     }
 
     private void wipe(Acc a) {
@@ -228,6 +229,19 @@ public class GridActivity extends Activity {
             p.getCookieManager().removeAllCookies(null);
             p.getCookieManager().flush();
             p.getWebStorage().deleteAllData();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Kirilgan akkaunt sessiyasini diskka yozadi va fonda tirik ushlashga topshiradi. */
+    private void keep(Tile t) {
+        if (t == null || t.web == null || !loggedIn.contains(t.acc.id)) return;
+        try {
+            String prof = profileName(t.acc);
+            ProfileStore.getInstance().getOrCreateProfile(prof).getCookieManager().flush();
+            String cur = t.web.getUrl();
+            if (cur == null || !cur.startsWith("http")) cur = t.acc.url;
+            KeepAlive.remember(this, prof, cur, t.web.getSettings().getUserAgentString());
         } catch (Exception ignored) {
         }
     }
@@ -972,7 +986,6 @@ public class GridActivity extends Activity {
 
     private void startSeqRun() {
         for (Acc a : accounts) {
-            wipe(a);
             loggedIn.remove(a.id);
             onceDone.remove(a.id);
             result.remove(a.id);
@@ -1092,7 +1105,7 @@ public class GridActivity extends Activity {
         if (leavingAt > 0) {
             if (now < leavingAt) return;
             leavingAt = 0;
-            wipe(t.acc);
+            keep(t);
             loggedIn.remove(t.acc.id);
             if (page + 1 < runPages) {
                 showPage(page + 1);
@@ -1340,6 +1353,7 @@ public class GridActivity extends Activity {
             t.alive = false;
             t.header = null;
             if (t.web != null) {
+                keep(t);
                 t.web.stopLoading();
                 t.web.destroy();
                 t.web = null;
@@ -1382,7 +1396,6 @@ public class GridActivity extends Activity {
             overlay.destroy();
             overlay = null;
         }
-        for (Acc a : accounts) wipe(a);
         super.onDestroy();
     }
 }
