@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.graphics.drawable.GradientDrawable;
 import android.view.MotionEvent;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -225,6 +226,7 @@ public class GridActivity extends Activity {
 
     private void wipe(Acc a) {
         try {
+            Web.forgetCookies(this, profileName(a));
             Profile p = ProfileStore.getInstance().getOrCreateProfile(profileName(a));
             p.getCookieManager().removeAllCookies(null);
             p.getCookieManager().flush();
@@ -238,9 +240,11 @@ public class GridActivity extends Activity {
         if (t == null || t.web == null || !loggedIn.contains(t.acc.id)) return;
         try {
             String prof = profileName(t.acc);
-            ProfileStore.getInstance().getOrCreateProfile(prof).getCookieManager().flush();
+            CookieManager kcm = ProfileStore.getInstance().getOrCreateProfile(prof).getCookieManager();
             String cur = t.web.getUrl();
             if (cur == null || !cur.startsWith("http")) cur = t.acc.url;
+            Web.saveCookies(this, prof, kcm, cur);
+            kcm.flush();
             KeepAlive.remember(this, prof, cur, t.web.getSettings().getUserAgentString());
         } catch (Exception ignored) {
         }
@@ -411,6 +415,9 @@ public class GridActivity extends Activity {
                 if (Web.isInternal(u)) return;
                 t.errors = 0;
                 t.innerTop = true;
+                if (loggedIn.contains(a.id)) {
+                    try { Web.saveCookies(GridActivity.this, profileName(a), ProfileStore.getInstance().getOrCreateProfile(profileName(a)).getCookieManager(), u); } catch (Exception ignored) {}
+                }
                 view.evaluateJavascript(Autofill.TOP_WATCH, null);
                 view.evaluateJavascript(Autofill.CAPTCHA_CHECK, null);
                 if (!loggedIn.contains(a.id)) {
@@ -423,6 +430,7 @@ public class GridActivity extends Activity {
         });
         t.web = w;
         t.swipe.addView(w, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        try { Web.restoreCookies(this, profileName(a), ProfileStore.getInstance().getOrCreateProfile(profileName(a)).getCookieManager()); } catch (Exception ignored) {}
         w.loadUrl(url);
     }
 

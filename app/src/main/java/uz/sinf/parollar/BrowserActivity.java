@@ -191,6 +191,7 @@ public class BrowserActivity extends Activity {
                 if (Web.isInternal(u)) return;
                 errors = 0;
                 innerTop = true;
+                if (passDone) Web.saveCookies(BrowserActivity.this, profile, cookieManager(), u);
                 view.evaluateJavascript(Autofill.TOP_WATCH, null);
                 if (!passDone) injectAutofill(false);
                 else if (!ready) markReady();
@@ -236,6 +237,7 @@ public class BrowserActivity extends Activity {
         root.addView(swipe, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
+        Web.restoreCookies(this, profile, cookieManager());
         web.loadUrl(url);
         handler.postDelayed(ticker, 1000);
     }
@@ -317,6 +319,7 @@ public class BrowserActivity extends Activity {
 
     /** Shu akkaunt sessiyasini (yoki eski rejimda hamma narsani) o'chiradi. */
     private void wipeSession() {
+        Web.forgetCookies(this, profile);
         CookieManager cm = cookieManager();
         cm.removeAllCookies(null);
         cm.removeSessionCookies(null);
@@ -376,6 +379,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        try { if (passDone && web != null) Web.saveCookies(this, profile, cookieManager(), web.getUrl()); cookieManager().flush(); } catch (Exception ignored) {}
         if (web != null) web.onPause();
     }
 
@@ -396,6 +400,7 @@ public class BrowserActivity extends Activity {
         handler.removeCallbacksAndMessages(null);
         if (!restarting && profile == null) wipeSession();
         else {
+            if (passDone && web != null) Web.saveCookies(this, profile, cookieManager(), web.getUrl());
             cookieManager().flush();
             if (profile != null && web != null && passDone) {
                 String cur = web.getUrl();

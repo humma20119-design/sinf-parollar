@@ -143,4 +143,81 @@ final class Web {
                 + "<small>" + TextUtils.htmlEncode(desc == null ? "" : desc) + "</small></body></html>";
         w.loadDataWithBaseURL("about:blank", html, "text/html", "utf-8", null);
     }
+
+    // ------------------------------------------------ sessiya cookie'larini saqlash
+    // WebView muddatsiz (session) cookie'larni ilova jarayoni yopilganda yo'qotadi.
+    // Ko'p saytlar (jumladan emaktab) kirish belgisini aynan shunday cookie'da saqlaydi,
+    // shuning uchun ularni o'zimiz eslab qolib, keyingi ochilishda muddatli cookie sifatida qaytaramiz.
+    private static final String CK = "saved_cookies";
+    private static final int CK_AGE = 180 * 24 * 60 * 60;   // ~6 oy
+
+    private static org.json.JSONObject ckAll(Context c) {
+        try { return new org.json.JSONObject(c.getSharedPreferences("sinf_data", Context.MODE_PRIVATE).getString(CK, "{}")); }
+        catch (Exception e) { return new org.json.JSONObject(); }
+    }
+
+    private static void ckPut(Context c, org.json.JSONObject all) {
+        c.getSharedPreferences("sinf_data", Context.MODE_PRIVATE).edit().putString(CK, all.toString()).apply();
+    }
+
+    /** Joriy sahifa xostidagi (va avval ko'rilgan xostlardagi) cookie'larni profil nomi bilan saqlaydi. */
+    static void saveCookies(Context c, String profile, CookieManager cm, String url) {
+        if (profile == null || cm == null) return;
+        try {
+            org.json.JSONObject all = ckAll(c);
+            org.json.JSONObject hosts = all.optJSONObject(profile);
+            if (hosts == null) hosts = new org.json.JSONObject();
+            if (url != null && url.startsWith("http")) {
+                String h = Uri.parse(url).getHost();
+                if (h != null && !hosts.has(h)) hosts.put(h, "");
+            }
+            boolean any = false;
+            for (java.util.Iterator<String> it = hosts.keys(); it.hasNext(); ) {
+                String h = it.next();
+                String v = cm.getCookie("https://" + h + "/");
+                if (!TextUtils.isEmpty(v)) { hosts.put(h, v); any = true; }
+            }
+            if (!any) return;
+            all.put(profile, hosts);
+            ckPut(c, all);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Sahifa ochilishidan oldin: yo'qolgan cookie'larni (ilova qayta ochilganda) muddatli qilib qaytaradi. */
+    static void restoreCookies(Context c, String profile, CookieManager cm) {
+        if (profile == null || cm == null) return;
+        try {
+            org.json.JSONObject hosts = ckAll(c).optJSONObject(profile);
+            if (hosts == null) return;
+            for (java.util.Iterator<String> it = hosts.keys(); it.hasNext(); ) {
+                String h = it.next();
+                String saved = hosts.optString(h);
+                if (TextUtils.isEmpty(saved)) continue;
+                String url = "https://" + h + "/";
+                java.util.Set<String> have = new java.util.HashSet<>();
+                String cur = cm.getCookie(url);
+                if (cur != null) for (String part : cur.split(";")) {
+                    int k = part.indexOf('=');
+                    if (k > 0) have.add(part.substring(0, k).trim());
+                }
+                for (String part : saved.split(";")) {
+                    int k = part.indexOf('=');
+                    if (k <= 0) continue;
+                    String name = part.substring(0, k).trim();
+                    if (have.contains(name)) continue;
+                    cm.setCookie(url, name + "=" + part.substring(k + 1).trim() + "; Max-Age=" + CK_AGE + "; Path=/; Secure");
+                }
+            }
+            cm.flush();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** «Chiqib, qaytadan kirish» — saqlangan nusxani ham o'chiradi. */
+    static void forgetCookies(Context c, String profile) {
+        if (profile == null) return;
+        org.json.JSONObject all = ckAll(c);
+        if (all.has(profile)) { all.remove(profile); ckPut(c, all); }
+    }
 }
