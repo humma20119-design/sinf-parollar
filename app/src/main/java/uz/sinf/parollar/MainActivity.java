@@ -58,6 +58,8 @@ import javax.crypto.spec.GCMParameterSpec;
 public class MainActivity extends Activity {
 
     private static final String REPO = "humma20119-design/sinf-parollar";
+    /** Faqat tayyor APK'lar turadigan ochiq repo (kod yopiq repoda). */
+    private static final String RELEASES = "humma20119-design/svu-ilova";
     private static final String KEY_ALIAS = "sinf_parollar_key";
     private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_SHEET = 13;
 
@@ -70,6 +72,11 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.parseColor("#1F4D3A"));
         prefs = getSharedPreferences("sinf_data", MODE_PRIVATE);
+        if (!License.isActive(this)) {
+            startActivity(new Intent(this, LicenseActivity.class));
+            finish();
+            return;
+        }
 
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -259,7 +266,13 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             HttpURLConnection con = null;
             try {
-                con = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                con = (HttpURLConnection) new URL("https://api.github.com/repos/" + RELEASES + "/releases/latest").openConnection();
+                con.setConnectTimeout(8000);
+                con.setReadTimeout(8000);
+                if (con.getResponseCode() != 200) {
+                    con.disconnect();
+                    con = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                }
                 con.setConnectTimeout(8000);
                 con.setReadTimeout(8000);
                 con.setRequestProperty("Accept", "application/vnd.github+json");
@@ -527,6 +540,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String version() {
             return BuildInfo.version(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void openKeys() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, LicenseActivity.class).putExtra("admin", true)));
+        }
+
+        @JavascriptInterface
+        public String licenseInfo() {
+            String e = License.expiryOf(MainActivity.this);
+            return "0".equals(e) ? "cheksiz" : (e.length() == 8 ? e.substring(6) + "." + e.substring(4, 6) + "." + e.substring(0, 4) + " gacha" : "");
         }
 
         @JavascriptInterface

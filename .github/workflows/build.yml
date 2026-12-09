@@ -7,6 +7,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
     steps:
       - uses: actions/checkout@v5
       - name: Zip faylni ochish
@@ -31,4 +33,15 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: Sinf parollari ${{ github.run_number }}
+          files: app/build/outputs/apk/release/app-release.apk
+      - name: APK'ni ochiq svu-ilova repoga joylash
+        if: env.RELEASE_TOKEN != ''
+        uses: softprops/action-gh-release@v2
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        with:
+          repository: humma20119-design/svu-ilova
+          token: ${{ secrets.RELEASE_TOKEN }}
+          tag_name: build-${{ github.run_number }}
+          name: SVU ${{ github.run_number }}
           files: app/build/outputs/apk/release/app-release.apk
