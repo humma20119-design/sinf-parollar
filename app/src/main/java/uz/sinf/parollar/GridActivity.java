@@ -154,8 +154,8 @@ public class GridActivity extends Activity {
         }
         perPage = getSharedPreferences("sinf_data", MODE_PRIVATE).getInt("grid_per_page", 4);
 
-        // Har safar toza holatdan boshlaymiz
-        for (Acc a : accounts) wipe(a);
+        // Har bir akkaunt o'z sessiyasini saqlaydi: avval kirilgan bo'lsa, login/captcha so'ralmaydi.
+        // Tozalash kerak bo'lsa — oynacha menyusidagi «Chiqib, qaytadan kirish».
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -483,7 +483,6 @@ public class GridActivity extends Activity {
     }
 
     private void onCaptcha(Tile t, boolean present) {
-        if (!running && !seqMode) return;        // faqat avtomatik rejimlarda
         updateCaptchaTarget();
     }
 
@@ -521,6 +520,8 @@ public class GridActivity extends Activity {
             handler.postDelayed(() -> {
                 if (ft.captcha && ft.web != null) ft.web.evaluateJavascript(Autofill.CAPTCHA_FOCUS, null);
             }, 500);
+            handler.postDelayed(() -> { if (captchaTile == ft) refreshCaptchaImage(); }, 900);
+            handler.postDelayed(this::focusCaptchaInput, 1100);
         }
         showCaptchaButton(true);
         setCaptchaLabel(target.acc.name, idx, total);
@@ -547,6 +548,69 @@ public class GridActivity extends Activity {
             captchaTile.web.evaluateJavascript(Autofill.fill(code), null);
         }
         if (captchaInput != null) captchaInput.setText("");
+        // Kod noto'g'ri bo'lsa sayt yangi rasm chiqaradi — uni ham kattalashtirib ko'rsatamiz
+        final Tile ct = captchaTile;
+        handler.postDelayed(() -> { if (captchaTile == ct && ct.captcha) { refreshCaptchaImage(); focusCaptchaInput(); } }, 2500);
+    }
+
+    // ------------------------------------------------ tez captcha kiritish
+    private android.widget.ImageView captchaImg;
+    private int captchaLen = 0;                    // saytdagi maydonning maxlength'i (ma'lum bo'lsa)
+    private boolean captchaAutoSent = false;
+    private final Runnable captchaIdle = () -> {
+        // Uzunlik noma'lum bo'lsa: yozishni to'xtatganingizdan 1.3 soniya keyin o'zi yuboradi
+        if (captchaInput == null || captchaLen > 0 || captchaAutoSent) return;
+        if (captchaInput.getText().toString().trim().length() >= 4) { captchaAutoSent = true; submitCaptcha(); }
+    };
+
+    private void focusCaptchaInput() {
+        if (captchaInput == null || captchaBtn == null || captchaBtn.getVisibility() != View.VISIBLE) return;
+        captchaInput.requestFocus();
+        android.view.inputmethod.InputMethodManager im =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (im != null) im.showSoftInput(captchaInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    /** Saytdagi captcha rasmini olib, panelda katta qilib ko'rsatadi (faqat ko'rsatish — kodni o'zingiz yozasiz). */
+    private void refreshCaptchaImage() {
+        final Tile t = captchaTile;
+        if (t == null || t.web == null || captchaImg == null) return;
+        t.web.evaluateJavascript(Autofill.CAPTCHA_IMAGE, v -> {
+            if (captchaTile != t || t.web == null) return;
+            try {
+                String s = new org.json.JSONArray("[" + v + "]").optString(0, "");
+                if (s.isEmpty() || "null".equals(s)) return;
+                org.json.JSONObject o = new org.json.JSONObject(s);
+                int ml = o.optInt("m", 0);
+                captchaLen = (ml > 0 && ml <= 10) ? ml : 0;
+                android.graphics.Bitmap bm = null;
+                String d = o.optString("d", "");
+                if (d.startsWith("data:image")) {
+                    byte[] b = android.util.Base64.decode(d.substring(d.indexOf(',') + 1), android.util.Base64.DEFAULT);
+                    bm = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length);
+                }
+                if (bm == null && o.has("w")) {
+                    // Rasmni o'qib bo'lmasa — ekrandagi joyidan kesib olamiz
+                    WebView w = t.web;
+                    if (w.getWidth() <= 0 || w.getHeight() <= 0) return;
+                    double k = w.getWidth() / Math.max(1.0, o.optDouble("iw", w.getWidth()));
+                    int x = (int) Math.max(0, o.optDouble("x") * k), y = (int) Math.max(0, o.optDouble("y") * k);
+                    int cw = (int) Math.min(w.getWidth() - x, o.optDouble("w") * k);
+                    int chh = (int) Math.min(w.getHeight() - y, o.optDouble("h") * k);
+                    if (cw < 4 || chh < 4) return;
+                    android.graphics.Bitmap full = android.graphics.Bitmap.createBitmap(w.getWidth(), w.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                    android.graphics.Canvas c = new android.graphics.Canvas(full);
+                    c.translate(-w.getScrollX(), -w.getScrollY());
+                    w.draw(c);
+                    bm = android.graphics.Bitmap.createBitmap(full, x, y, cw, chh);
+                }
+                if (bm != null) {
+                    captchaImg.setImageBitmap(bm);
+                    captchaImg.setVisibility(View.VISIBLE);
+                }
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     private void pasteCaptcha() {
@@ -590,6 +654,16 @@ public class GridActivity extends Activity {
                 outer.addView(captchaLabel, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+                // Captcha rasmi — katta qilib (bosilsa qayta oladi)
+                captchaImg = new android.widget.ImageView(this);
+                captchaImg.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                captchaImg.setBackgroundColor(Color.parseColor("#F3F6F4"));
+                captchaImg.setVisibility(View.GONE);
+                captchaImg.setOnClickListener(v -> refreshCaptchaImage());
+                LinearLayout.LayoutParams imp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96));
+                imp.setMargins(dp(2), 0, dp(2), dp(8));
+                outer.addView(captchaImg, imp);
+
                 LinearLayout bar = new LinearLayout(this);
                 bar.setOrientation(LinearLayout.HORIZONTAL);
                 bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -602,6 +676,21 @@ public class GridActivity extends Activity {
                 captchaInput.setTextSize(18);
                 captchaInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
                 captchaInput.setOnEditorActionListener((v, a, e) -> { submitCaptcha(); return true; });
+                captchaInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                        | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                captchaInput.addTextChangedListener(new android.text.TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                    @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                    @Override public void afterTextChanged(android.text.Editable e) {
+                        handler.removeCallbacks(captchaIdle);
+                        int n = e.toString().trim().length();
+                        if (n == 0) { captchaAutoSent = false; return; }
+                        if (captchaAutoSent) return;
+                        // Oxirgi belgi yozilishi bilan «Kirish»ni o'zi bosadi
+                        if (captchaLen > 0 && n >= captchaLen) { captchaAutoSent = true; handler.post(() -> submitCaptcha()); }
+                        else if (captchaLen == 0) handler.postDelayed(captchaIdle, 1300);
+                    }
+                });
                 LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 ip.setMargins(dp(4), 0, dp(6), 0);
                 bar.addView(captchaInput, ip);
@@ -642,6 +731,13 @@ public class GridActivity extends Activity {
             captchaBtn.setVisibility(View.VISIBLE);
         } else if (captchaBtn != null) {
             captchaBtn.setVisibility(View.GONE);
+            handler.removeCallbacks(captchaIdle);
+            captchaLen = 0;
+            captchaAutoSent = false;
+            if (captchaImg != null) { captchaImg.setImageDrawable(null); captchaImg.setVisibility(View.GONE); }
+            android.view.inputmethod.InputMethodManager im =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (im != null && captchaInput != null) im.hideSoftInputFromWindow(captchaInput.getWindowToken(), 0);
         }
     }
 
@@ -719,6 +815,18 @@ public class GridActivity extends Activity {
                 if (t.captcha == present) return;
                 t.captcha = present;
                 onCaptcha(t, present);
+            });
+        }
+
+        /** Sahifada login formasi yo'q — saqlangan sessiya bilan allaqachon tizimda. */
+        @JavascriptInterface
+        public void alreadyIn() {
+            runOnUiThread(() -> {
+                if (!t.alive || t.ready) return;
+                loggedIn.add(t.acc.id);
+                t.sawLogin = true;
+                setStatus(t);
+                markReady(t);
             });
         }
 

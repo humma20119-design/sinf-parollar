@@ -54,6 +54,8 @@ public class BrowserActivity extends Activity {
     private String startUrl, name;
     private int errors = 0;
     private boolean restarting = false;
+    /** Shu akkaunt uchun alohida, saqlanib qoladigan WebView profili (null — qurilma qo'llamaydi). */
+    private String profile;
     private TextView title;
     private boolean ready = false, onceDone = false;
     private long nextAt = 0, lastTouch = 0;
@@ -78,7 +80,8 @@ public class BrowserActivity extends Activity {
         login = getIntent().getStringExtra("login");
         pass = getIntent().getStringExtra("pass");
 
-        wipeSession();
+        profile = profileFor(url, login);
+        if (profile == null) wipeSession();   // eski WebView: avvalgidek har safar toza
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -106,7 +109,7 @@ public class BrowserActivity extends Activity {
             pm.getMenu().add(0, 2, 1, "Loginni nusxalash");
             pm.getMenu().add(0, 3, 2, "Parolni nusxalash");
             pm.getMenu().add(0, 4, 3, "Sahifani yangilash");
-            pm.getMenu().add(0, 5, 4, "Boshidan ochish");
+            pm.getMenu().add(0, 5, 4, "Chiqib, qaytadan kirish");
             AutoRefresh.addSubMenu(this, pm.getMenu(), 5);
             pm.setOnMenuItemClickListener(item -> {
                 if (AutoRefresh.handle(this, item.getItemId())) {
@@ -137,10 +140,14 @@ public class BrowserActivity extends Activity {
         progress.setMax(100);
 
         web = new WebView(this);
+        if (profile != null) {
+            try { androidx.webkit.WebViewCompat.setProfile(web, profile); } catch (Exception e) { profile = null; wipeSession(); }
+        }
         Web.tune(web);
+        final CookieManager cookies = cookieManager();
         web.setDownloadListener((dUrl, ua, cd, mime, len) ->
-                Web.download(this, CookieManager.getInstance(), dUrl, ua, cd, mime));
-        CookieManager.getInstance().setAcceptCookie(true);
+                Web.download(this, cookies, dUrl, ua, cd, mime));
+        cookies.setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.addJavascriptInterface(new Bridge(), "SinfBridge");
         web.setWebViewClient(new WebViewClient() {
@@ -300,13 +307,40 @@ public class BrowserActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    /** Oldingi akkauntdan qolgan hamma narsani o'chiradi. */
+    /** Sayt manzili + login bo'yicha barqaror profil nomi (har akkauntga alohida sessiya). */
+    private static String profileFor(String url, String login) {
+        try {
+            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return null;
+            String host = "";
+            try { host = Uri.parse(url).getHost(); } catch (Exception ignored) {}
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] h = md.digest(((host == null ? "" : host) + "|" + (login == null ? "" : login)).getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder("one_");
+            for (int i = 0; i < 8; i++) sb.append(String.format("%02x", h[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private CookieManager cookieManager() {
+        if (profile != null) {
+            try { return androidx.webkit.ProfileStore.getInstance().getOrCreateProfile(profile).getCookieManager(); } catch (Exception ignored) {}
+        }
+        return CookieManager.getInstance();
+    }
+
+    /** Shu akkaunt sessiyasini (yoki eski rejimda hamma narsani) o'chiradi. */
     private void wipeSession() {
-        CookieManager cm = CookieManager.getInstance();
+        CookieManager cm = cookieManager();
         cm.removeAllCookies(null);
         cm.removeSessionCookies(null);
         cm.flush();
-        WebStorage.getInstance().deleteAllData();
+        WebStorage ws = WebStorage.getInstance();
+        if (profile != null) {
+            try { ws = androidx.webkit.ProfileStore.getInstance().getOrCreateProfile(profile).getWebStorage(); } catch (Exception ignored) {}
+        }
+        ws.deleteAllData();
         if (web != null) {
             web.clearCache(true);
             web.clearHistory();
@@ -330,6 +364,16 @@ public class BrowserActivity extends Activity {
         @JavascriptInterface
         public void setTop(boolean top) {
             innerTop = top;
+        }
+
+        @JavascriptInterface
+        public void alreadyIn() {
+            runOnUiThread(() -> {
+                if (passDone) return;
+                passDone = true;
+                updateTitle();
+                if (!ready) markReady();
+            });
         }
 
         @JavascriptInterface
@@ -365,7 +409,8 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (!restarting) wipeSession();
+        if (!restarting && profile == null) wipeSession();
+        else cookieManager().flush();
         if (web != null) web.destroy();
         super.onDestroy();
     }

@@ -119,7 +119,18 @@
     }
   }
 
+  /* 8 soniyada na parol, na login maydoni chiqmasa — saqlangan sessiya bilan allaqachon tizimdamiz */
+  function already() {
+    if (MANUAL || window.__sinfPassDone || window.__sinfUserDone) return;
+    var all = inputs();
+    if (all.some(function (e) { return e.type === 'password'; })) return;
+    if (userField(all, null, true)) return;
+    if (/login|signin|sign-in|auth|kirish|account\/log/i.test(location.pathname)) return;
+    window.__sinfAlready = true;
+    try { SinfBridge.alreadyIn(); } catch (x) {}
+  }
+
   var n = 0;
-  window.__sinfTimer = setInterval(function () { n++; tick(); if (n > 40) clearInterval(window.__sinfTimer); }, 500);
+  window.__sinfTimer = setInterval(function () { n++; tick(); if (n === 16) already(); if (n > 40) clearInterval(window.__sinfTimer); }, 500);
   tick();
 })();

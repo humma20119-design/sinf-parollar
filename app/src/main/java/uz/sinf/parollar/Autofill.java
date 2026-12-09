@@ -104,4 +104,18 @@ final class Autofill {
             "if(a){['keydown','keypress','keyup'].forEach(function(t){a.dispatchEvent(new KeyboardEvent(t,{key:'Enter',keyCode:13,which:13,bubbles:true}));});}},250);" +
             "})();";
 
+
+    /** Captcha rasmini (va kod maydonining maxlength'ini) qaytaradi — faqat panelda katta ko'rsatish uchun. */
+    static final String CAPTCHA_IMAGE = "(function(){" +
+            "function vis(e){try{var r=e.getBoundingClientRect();var s=getComputedStyle(e);return r.width>4&&r.height>4&&s.visibility!=='hidden'&&s.display!=='none';}catch(x){return false;}}" +
+            "var im=null,L=document.querySelectorAll('img');" +
+            "for(var i=0;i<L.length;i++){var g=L[i];if(/captcha|kapcha/i.test((g.src||'')+(g.alt||'')+(g.id||'')+(g.className||''))&&vis(g)){im=g;break;}}" +
+            "var ml=0,ins=document.querySelectorAll('input');" +
+            "for(var j=0;j<ins.length;j++){var e=ins[j];if(!vis(e)||e.type==='password'||e.type==='hidden')continue;var k=(e.name||'')+(e.id||'')+(e.placeholder||'')+(e.getAttribute('aria-label')||'');if(/captcha|kapcha|rasmdagi|rasmdan|tasdiqlash kod|kod/i.test(k)){ml=e.maxLength>0?e.maxLength:0;break;}}" +
+            "if(!im)return '';" +
+            "var o={m:ml};var r=im.getBoundingClientRect();o.x=r.left;o.y=r.top;o.w=r.width;o.h=r.height;o.iw=window.innerWidth;" +
+            "try{var c=document.createElement('canvas');c.width=im.naturalWidth||r.width;c.height=im.naturalHeight||r.height;c.getContext('2d').drawImage(im,0,0,c.width,c.height);o.d=c.toDataURL('image/png');}catch(x){}" +
+            "return JSON.stringify(o);" +
+            "})()";
+
 }
