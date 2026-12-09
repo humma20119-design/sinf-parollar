@@ -36,9 +36,10 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import org.json.JSONObject;
 
 /**
- * Ilovaning o'z brauzeri. Har safar toza xotira bilan ochiladi:
- * cookie, localStorage va kesh tozalanadi, shuning uchun akkauntlar
- * bir-birini eslab qolmaydi. Login va parol avtomatik kiritiladi.
+ * Ilovaning o'z brauzeri. Har bir akkaunt o'z profilida ishlaydi va
+ * sessiyasi saqlanib qoladi (KeepAlive uni fonda tirik ushlab turadi).
+ * Eski WebView'da avvalgidek har safar toza ochiladi.
+ * Login va parol avtomatik kiritiladi.
  */
 public class BrowserActivity extends Activity {
 
@@ -410,7 +411,14 @@ public class BrowserActivity extends Activity {
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         if (!restarting && profile == null) wipeSession();
-        else cookieManager().flush();
+        else {
+            cookieManager().flush();
+            if (profile != null && web != null && passDone) {
+                String cur = web.getUrl();
+                if (cur == null || !cur.startsWith("http")) cur = startUrl;
+                KeepAlive.remember(this, profile, cur, web.getSettings().getUserAgentString());
+            }
+        }
         if (web != null) web.destroy();
         super.onDestroy();
     }

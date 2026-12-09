@@ -96,6 +96,22 @@
     });
   }
 
+  /* "Meni eslab qol" katakchasini belgilaymiz — sayt sessiyani uzoqroq saqlaydi */
+  var KEEP = /remember|eslab|esla|запомн|keep.?(me|signed|logged)|stay.?signed|persist|не выходить/i;
+  function keepMe(field) {
+    var scope = (field && (field.form || field.getRootNode())) || document;
+    var boxes = scope.querySelectorAll('input[type=checkbox]');
+    for (var i = 0; i < boxes.length; i++) {
+      var b = boxes[i];
+      if (b.checked || b.disabled) continue;
+      var txt = (b.name || '') + ' ' + (b.id || '') + ' ' + (b.getAttribute('aria-label') || '');
+      var lb = b.closest('label') || (b.id && scope.querySelector && scope.querySelector('label[for="' + b.id + '"]'));
+      if (lb) txt += ' ' + (lb.innerText || '');
+      else if (b.parentElement) txt += ' ' + (b.parentElement.innerText || '');
+      if (KEEP.test(txt)) { try { b.click(); } catch (x) {} if (!b.checked) { b.checked = true; b.dispatchEvent(new (win(b).Event)('change', { bubbles: true })); } }
+    }
+  }
+
   function tick() {
     var all = inputs();
     var pw = all.filter(function (e) { return e.type === 'password'; })[0];
@@ -103,6 +119,7 @@
       var u = userField(all, pw, false);
       if (u && u.value !== LOGIN) setV(u, LOGIN);
       setV(pw, PASS);
+      try { keepMe(pw); } catch (x) {}
       window.__sinfPassDone = true;
       try { SinfBridge.passFilled(); } catch (x) {}
       clearInterval(window.__sinfTimer);
