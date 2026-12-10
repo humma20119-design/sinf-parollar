@@ -83,7 +83,7 @@ public class LicenseActivity extends Activity {
         adm.setOnClickListener(v -> showAdmin());
         // Oldingi xato haqida ma'lumot (bo'lsa) — tuzatish uchun skrinshot qilish mumkin
         String crash = getSharedPreferences("sinf_data", MODE_PRIVATE).getString("last_crash", "");
-        if (!crash.isEmpty()) {
+        if (!crash.isEmpty() && crash.contains("| v" + BuildInfo.version(this))) {   // eski versiyalardagi xatolar ko'rsatilmaydi
             TextView ct = text("Oxirgi xato:\n" + (crash.length() > 600 ? crash.substring(0, 600) : crash));
             ct.setTextSize(11);
             ct.setTextColor(Color.parseColor("#A04040"));
