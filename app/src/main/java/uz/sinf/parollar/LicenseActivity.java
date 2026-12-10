@@ -81,7 +81,15 @@ public class LicenseActivity extends Activity {
         adm.setGravity(Gravity.CENTER);
         adm.setPadding(0, dp(40), 0, 0);
         adm.setOnClickListener(v -> showAdmin());
-        box.addView(adm);
+        // Oldingi xato haqida ma'lumot (bo'lsa) — tuzatish uchun skrinshot qilish mumkin
+        String crash = getSharedPreferences("sinf_data", MODE_PRIVATE).getString("last_crash", "");
+        if (!crash.isEmpty()) {
+            TextView ct = text("Oxirgi xato:\n" + (crash.length() > 600 ? crash.substring(0, 600) : crash));
+            ct.setTextSize(11);
+            ct.setTextColor(Color.parseColor("#A04040"));
+            ct.setTextIsSelectable(true);
+            ct.setPadding(0, dp(20), 0, 0);
+        }
     }
 
     // ------------------------------------------------ administrator
