@@ -121,8 +121,25 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const coll=new Intl.Collator('uz',{sensitivity:'base',numeric:true});
 let data={classes:[]},cur=null,query='';
-const MAX_CLASSES=2;   /* bitta foydalanuvchi (telefon) uchun sinflar chegarasi */
-function classLimitMsg(){toast(`Ko'pi bilan ${MAX_CLASSES} ta sinf yaratish mumkin`)}
+/* Bitta telefon uchun sinflar chegarasi: odatda 2 ta, administrator kaliti bilan ko'proq */
+let MAX_CLASSES=2;
+function refreshLimit(){try{if(A.classLimit)MAX_CLASSES=A.classLimit()||2}catch(e){}}
+refreshLimit();
+function classLimitMsg(){
+  let code='';try{code=A.deviceCode?A.deviceCode():''}catch(e){}
+  openSheet(`<h3>Sinflar chegarasi</h3>
+    <p class="hint">Bu telefonda ko'pi bilan ${MAX_CLASSES} ta sinf yaratish mumkin. Ko'proq kerak bo'lsa, administratorga qurilma kodingizni yuboring — u sizga «sinf ruxsati kaliti» beradi.</p>
+    <p class="hint">Qurilma kodi: <b>${esc(code)}</b></p>
+    <div class="row"><button class="btn" id="lCopy" type="button">Kodni nusxalash</button></div>
+    <label for="lKey">Sinf ruxsati kaliti</label><input id="lKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="C5-...">
+    <div class="row"><button class="btn pri" id="lOk" type="button">Qo'llash</button></div>`);
+  $('lCopy').onclick=()=>copy(code,'Kod nusxalandi — administratorga yuboring');
+  $('lOk').onclick=()=>{
+    let n=0;try{n=A.applyClassKey($('lKey').value)}catch(e){}
+    if(!n){toast('Bu kalit shu telefon uchun emas yoki noto\'g\'ri');return}
+    MAX_CLASSES=n;closeSheet();toast(`Endi ${n} tagacha sinf yaratish mumkin`);
+  };
+}
 
 try{const d=JSON.parse(A.load());if(d&&Array.isArray(d.classes))data=d}catch(e){}
 for(const c of data.classes){c.url=c.url||'';for(const a of c.accounts)a.url=a.url||''}
@@ -163,7 +180,7 @@ function classForm(c){
   $('cOk').onclick=()=>{
     const n=$('cName').value.trim(),u=normUrl($('cUrl').value);
     if(!n){toast('Sinf nomini yozing');return}if(u===null){toast('Sayt manzili noto\'g\'ri');return}
-    if(c){c.name=n;c.url=u}else{if(data.classes.length>=MAX_CLASSES){closeSheet();classLimitMsg();return}c={id:uid(),name:n,url:u,accounts:[]};data.classes.push(c)}
+    if(c){c.name=n;c.url=u}else{if(data.classes.length>=MAX_CLASSES){classLimitMsg();return}c={id:uid(),name:n,url:u,accounts:[]};data.classes.push(c)}
     save();closeSheet();if(cur)renderClass();else renderClasses();toast('Saqlandi');
   };
   if(c)sureBtn($('cDel'),`Aniqmi? ${c.accounts.length} ta akkaunt ham o'chadi`,()=>{data.classes=data.classes.filter(x=>x!==c);save();closeSheet();renderClasses();toast('Sinf o\'chirildi')});
@@ -300,7 +317,7 @@ window.onImport=txt=>{
     <div class="row"><button class="btn pri" id="iAdd" type="button">Qo'shib qo'yish</button><button class="btn red" id="iRep" type="button">Hozirgisini almashtirish</button></div>`);
   const clean=c=>({id:uid(),name:String(c.name||'Sinf'),url:String(c.url||''),accounts:(c.accounts||[]).map(a=>({id:uid(),name:String(a.name||''),login:String(a.login||''),pass:String(a.pass||''),url:String(a.url||'')}))});
   const left=n=>d.classes.length>n?` Faqat ${n} ta sinf olindi — ko'pi bilan ${MAX_CLASSES} ta mumkin.`:'';
-  $('iAdd').onclick=()=>{const room=Math.max(0,MAX_CLASSES-data.classes.length);if(!room){closeSheet();classLimitMsg();return}
+  $('iAdd').onclick=()=>{const room=Math.max(0,MAX_CLASSES-data.classes.length);if(!room){classLimitMsg();return}
     data.classes.push(...d.classes.slice(0,room).map(clean));save();closeSheet();renderClasses();toast('Tiklandi.'+left(room))};
   sureBtn($('iRep'),'Aniqmi? Hozirgi ma\'lumot o\'chadi',()=>{data={classes:d.classes.slice(0,MAX_CLASSES).map(clean)};save();closeSheet();renderClasses();toast('Tiklandi.'+left(MAX_CLASSES))});
 };

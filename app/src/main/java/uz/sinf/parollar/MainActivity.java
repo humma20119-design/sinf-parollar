@@ -548,6 +548,21 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public int classLimit() {
+            return License.classLimit(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String deviceCode() {
+            return License.deviceCode(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public int applyClassKey(String key) {
+            return License.applyClassKey(MainActivity.this, key);
+        }
+
+        @JavascriptInterface
         public String licenseInfo() {
             String e = License.expiryOf(MainActivity.this);
             return "0".equals(e) ? "cheksiz" : (e.length() == 8 ? e.substring(6) + "." + e.substring(4, 6) + "." + e.substring(0, 4) + " gacha" : "");

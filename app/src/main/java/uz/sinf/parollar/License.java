@@ -119,10 +119,69 @@ final class License {
     }
 
     private static String sign(String privB64, String code, String expiry) throws Exception {
+        return expiry + "-" + rawSign(privB64, msg(code, expiry));
+    }
+
+    private static String rawSign(String privB64, byte[] m) throws Exception {
         PrivateKey k = KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(Base64.decode(privB64, Base64.DEFAULT)));
         Signature s = Signature.getInstance("SHA256withECDSA");
         s.initSign(k);
-        s.update(msg(code, expiry));
-        return expiry + "-" + Base64.encodeToString(s.sign(), Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+        s.update(m);
+        return Base64.encodeToString(s.sign(), Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    }
+
+    private static boolean rawVerify(byte[] m, String sigB64) {
+        try {
+            byte[] sig = Base64.decode(sigB64, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            PublicKey pk = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(Base64.decode(PUB, Base64.DEFAULT)));
+            Signature s = Signature.getInstance("SHA256withECDSA");
+            s.initVerify(pk);
+            s.update(m);
+            return s.verify(sig);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // ------------------------------------------------ sinflar chegarasi
+    // Odatda bitta telefon ko'pi bilan BASE_CLASSES ta sinf yaratadi. Ko'prog'iga administrator
+    // shu telefon kodi uchun "sinf ruxsati kaliti" beradi: "C<soni>-<imzo>".
+    static final int BASE_CLASSES = 2;
+
+    private static byte[] classMsg(String code, int n) throws Exception {
+        return ("SVUC|" + normCode(code) + "|" + n).getBytes("UTF-8");
+    }
+
+    /** Kalit shu kod uchun to'g'ri bo'lsa ruxsat etilgan sinflar soni, aks holda 0. */
+    static int verifyClassKey(String code, String key) {
+        try {
+            key = key.trim().replaceAll("\\s+", "");
+            int d = key.indexOf('-');
+            if (d < 2 || Character.toUpperCase(key.charAt(0)) != 'C') return 0;
+            int n = Integer.parseInt(key.substring(1, d));
+            if (n <= 0 || n > 999) return 0;
+            return rawVerify(classMsg(code, n), key.substring(d + 1)) ? n : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** Shu telefonda nechta sinf yaratish mumkin. Administrator telefonida — cheklovsiz. */
+    static int classLimit(Context c) {
+        if (hasAdmin(c)) return 999;
+        int n = verifyClassKey(deviceCode(c), prefs(c).getString("class_key", ""));
+        return Math.max(BASE_CLASSES, n);
+    }
+
+    /** Sinf ruxsati kalitini qo'llaydi; yangi chegarani yoki 0 (kalit noto'g'ri) qaytaradi. */
+    static int applyClassKey(Context c, String key) {
+        int n = verifyClassKey(deviceCode(c), key == null ? "" : key);
+        if (n <= 0) return 0;
+        prefs(c).edit().putString("class_key", key.trim().replaceAll("\\s+", "")).apply();
+        return classLimit(c);
+    }
+
+    static String signClassKey(Context c, String code, int n) throws Exception {
+        return "C" + n + "-" + rawSign(prefs(c).getString("admin_key", ""), classMsg(code, n));
     }
 }

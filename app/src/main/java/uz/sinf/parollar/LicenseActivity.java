@@ -167,7 +167,49 @@ public class LicenseActivity extends Activity {
         }));
         box.addView(out, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(actions);
+
+        // ---- Sinf ruxsati: shu qurilma kodiga ko'proq sinf
+        title("Ko'proq sinfga ruxsat");
+        text("Odatda har bir telefon " + License.BASE_CLASSES + " ta sinf yarata oladi. Yuqoridagi qurilma kodi uchun nechta sinfga ruxsat berishni yozing.");
+        final EditText cnt = input("Sinflar soni, masalan 5");
+        cnt.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+
+        final TextView cOut = new TextView(this);
+        cOut.setTextIsSelectable(true);
+        cOut.setTypeface(Typeface.MONOSPACE);
+        cOut.setTextSize(13);
+        cOut.setPadding(dp(10), dp(10), dp(10), dp(10));
+        cOut.setBackgroundColor(Color.WHITE);
+        cOut.setVisibility(View.GONE);
+        final LinearLayout cActions = row();
+        cActions.setVisibility(View.GONE);
+
+        box.addView(btn("Sinf ruxsati kalitini yaratish", true, v -> {
+            String c = License.normCode(code.getText().toString());
+            if (c.length() != 11) { Toast.makeText(this, "Avval qurilma kodini kiriting", Toast.LENGTH_LONG).show(); return; }
+            int n;
+            try { n = Integer.parseInt(cnt.getText().toString().trim()); } catch (Exception e) { n = 0; }
+            if (n < 1 || n > 999) { Toast.makeText(this, "Sinflar sonini 1 dan 999 gacha yozing", Toast.LENGTH_LONG).show(); return; }
+            try {
+                final String k = License.signClassKey(this, c, n);
+                cOut.setText(k);
+                cOut.setVisibility(View.VISIBLE);
+                cActions.removeAllViews();
+                cActions.addView(btn("Nusxalash", false, x -> copy(k)), weight());
+                cActions.addView(btn("Yuborish", false, x -> share("SVU sinf ruxsati kaliti (" + n2(k) + " ta sinf):\n" + k)), weight());
+                cActions.setVisibility(View.VISIBLE);
+            } catch (Exception e) {
+                Toast.makeText(this, "Xato: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }));
+        box.addView(cOut, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(cActions);
         back();
+    }
+
+    private static String n2(String classKey) {
+        int d = classKey.indexOf('-');
+        return d > 1 ? classKey.substring(1, d) : "?";
     }
 
     private void back() {
