@@ -544,7 +544,7 @@ public class GridActivity extends Activity {
             handler.postDelayed(() -> {
                 if (ft.captcha && ft.web != null) ft.web.evaluateJavascript(Autofill.CAPTCHA_FOCUS, null);
             }, 500);
-            handler.postDelayed(() -> { if (captchaTile == ft) refreshCaptchaImage(); }, 900);
+            startCaptchaPoll(true);
             handler.postDelayed(this::focusCaptchaInput, 1100);
         }
         showCaptchaButton(true);
@@ -574,7 +574,7 @@ public class GridActivity extends Activity {
         if (captchaInput != null) captchaInput.setText("");
         // Kod noto'g'ri bo'lsa sayt yangi rasm chiqaradi — uni ham kattalashtirib ko'rsatamiz
         final Tile ct = captchaTile;
-        handler.postDelayed(() -> { if (captchaTile == ct && ct.captcha) { refreshCaptchaImage(); focusCaptchaInput(); } }, 2500);
+        handler.postDelayed(() -> { if (captchaTile == ct && ct.captcha) { startCaptchaPoll(true); focusCaptchaInput(); } }, 2500);
     }
 
     // ------------------------------------------------ tez captcha kiritish
@@ -596,6 +596,27 @@ public class GridActivity extends Activity {
     }
 
     /** Saytdagi captcha rasmini olib, panelda katta qilib ko'rsatadi (faqat ko'rsatish — kodni o'zingiz yozasiz). */
+    private String captchaSrc = null;      // panelda ko'rsatilgan rasm manbasi
+    private boolean captchaHave = false;   // panelda haqiqiy rasm bormi
+    private int captchaTries = 0;
+
+    /** Captcha panel ochiq ekan, har 1.5 soniyada rasmni tekshiramiz: yuklanmagan bo'lsa kutamiz, almashgan bo'lsa yangilaymiz. */
+    private final Runnable captchaPoll = new Runnable() {
+        @Override
+        public void run() {
+            if (captchaTile == null || captchaBtn == null || captchaBtn.getVisibility() != View.VISIBLE) return;
+            refreshCaptchaImage();
+            handler.postDelayed(this, captchaHave ? 1500 : 700);
+        }
+    };
+
+    private void startCaptchaPoll(boolean reset) {
+        if (reset) { captchaSrc = null; captchaHave = false; captchaTries = 0;
+            if (captchaImg != null) { captchaImg.setImageDrawable(null); captchaImg.setVisibility(View.GONE); } }
+        handler.removeCallbacks(captchaPoll);
+        handler.postDelayed(captchaPoll, 400);
+    }
+
     private void refreshCaptchaImage() {
         final Tile t = captchaTile;
         if (t == null || t.web == null || captchaImg == null) return;
@@ -607,34 +628,74 @@ public class GridActivity extends Activity {
                 org.json.JSONObject o = new org.json.JSONObject(s);
                 int ml = o.optInt("m", 0);
                 captchaLen = (ml > 0 && ml <= 10) ? ml : 0;
-                android.graphics.Bitmap bm = null;
+                if (o.has("none")) {
+                    // Rasm topilmadi — panelda bo'sh quti ko'rsatmaymiz, sahifadagi rasmga qaraysiz
+                    if (!captchaHave) captchaImg.setVisibility(View.GONE);
+                    return;
+                }
+                if (o.has("wait")) return;                       // rasm hali yuklanmoqda
+                String src = o.optString("s", "");
+                if (captchaHave && !src.isEmpty() && src.equals(captchaSrc)) return;   // o'sha rasm
                 String d = o.optString("d", "");
                 if (d.startsWith("data:image")) {
                     byte[] b = android.util.Base64.decode(d.substring(d.indexOf(',') + 1), android.util.Base64.DEFAULT);
-                    bm = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length);
+                    android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length);
+                    if (bm != null) { showCaptchaBitmap(bm, src); return; }
                 }
-                if (bm == null && o.has("w")) {
-                    // Rasmni o'qib bo'lmasa — ekrandagi joyidan kesib olamiz
-                    WebView w = t.web;
-                    if (w.getWidth() <= 0 || w.getHeight() <= 0) return;
-                    double k = w.getWidth() / Math.max(1.0, o.optDouble("iw", w.getWidth()));
-                    int x = (int) Math.max(0, o.optDouble("x") * k), y = (int) Math.max(0, o.optDouble("y") * k);
-                    int cw = (int) Math.min(w.getWidth() - x, o.optDouble("w") * k);
-                    int chh = (int) Math.min(w.getHeight() - y, o.optDouble("h") * k);
-                    if (cw < 4 || chh < 4) return;
-                    android.graphics.Bitmap full = android.graphics.Bitmap.createBitmap(w.getWidth(), w.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
-                    android.graphics.Canvas c = new android.graphics.Canvas(full);
-                    c.translate(-w.getScrollX(), -w.getScrollY());
-                    w.draw(c);
-                    bm = android.graphics.Bitmap.createBitmap(full, x, y, cw, chh);
-                }
-                if (bm != null) {
-                    captchaImg.setImageBitmap(bm);
-                    captchaImg.setVisibility(View.VISIBLE);
-                }
+                // Rasmni o'qib bo'lmadi (boshqa domen yoki fon-rasm) — ekrandan kesib olamiz
+                if (o.has("w") && captchaTries++ < 20) grabFromScreen(t, o, src);
             } catch (Exception ignored) {
             }
         });
+    }
+
+    private void showCaptchaBitmap(android.graphics.Bitmap bm, String src) {
+        captchaImg.setImageBitmap(bm);
+        captchaImg.setVisibility(View.VISIBLE);
+        captchaHave = true;
+        captchaSrc = src;
+    }
+
+    /** Captcha rasmini ekrandagi haqiqiy piksellardan oladi (panelni bir lahzaga yashirib). */
+    private void grabFromScreen(Tile t, org.json.JSONObject o, String src) {
+        final WebView w = t.web;
+        if (w == null || w.getWidth() <= 0 || android.os.Build.VERSION.SDK_INT < 26) return;
+        double k = w.getWidth() / Math.max(1.0, o.optDouble("iw", w.getWidth()));
+        int[] loc = new int[2];
+        w.getLocationInWindow(loc);
+        int x = (int) Math.max(0, o.optDouble("x") * k), y = (int) Math.max(0, o.optDouble("y") * k);
+        int cw = (int) Math.min(w.getWidth() - x, o.optDouble("w") * k);
+        int ch = (int) Math.min(w.getHeight() - y, o.optDouble("h") * k);
+        if (cw < 8 || ch < 8 || o.optDouble("y") * k + o.optDouble("h") * k > w.getHeight()) {
+            // Rasm ko'rinmayapti — keyingi urinishda sahifa uni yana tepaga suradi
+            w.evaluateJavascript("window.__sinfCapSc=0", null);
+            return;
+        }
+        final android.graphics.Rect r = new android.graphics.Rect(loc[0] + x, loc[1] + y, loc[0] + x + cw, loc[1] + y + ch);
+        final View panel = captchaBtn;
+        if (panel != null) panel.setAlpha(0f);
+        handler.postDelayed(() -> {
+            try {
+                final android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(r.width(), r.height(), android.graphics.Bitmap.Config.ARGB_8888);
+                android.view.PixelCopy.request(getWindow(), r, bm, res -> {
+                    if (panel != null) panel.setAlpha(1f);
+                    if (res == android.view.PixelCopy.SUCCESS && captchaTile == t && !blank(bm)) showCaptchaBitmap(bm, src);
+                }, handler);
+            } catch (Exception e) {
+                if (panel != null) panel.setAlpha(1f);
+            }
+        }, 60);
+    }
+
+    private static boolean blank(android.graphics.Bitmap bm) {
+        int mn = Integer.MAX_VALUE, mx = -1;
+        for (int yy = 0; yy < bm.getHeight(); yy += 3) for (int xx = 0; xx < bm.getWidth(); xx += 3) {
+            int c = bm.getPixel(xx, yy);
+            int l = Color.red(c) + Color.green(c) + Color.blue(c);
+            if (l < mn) mn = l;
+            if (l > mx) mx = l;
+        }
+        return mx - mn < 40;
     }
 
     private void pasteCaptcha() {
@@ -683,7 +744,7 @@ public class GridActivity extends Activity {
                 captchaImg.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
                 captchaImg.setBackgroundColor(Color.parseColor("#F3F6F4"));
                 captchaImg.setVisibility(View.GONE);
-                captchaImg.setOnClickListener(v -> refreshCaptchaImage());
+                captchaImg.setOnClickListener(v -> startCaptchaPoll(true));
                 LinearLayout.LayoutParams imp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96));
                 imp.setMargins(dp(2), 0, dp(2), dp(8));
                 outer.addView(captchaImg, imp);
@@ -758,6 +819,8 @@ public class GridActivity extends Activity {
             handler.removeCallbacks(captchaIdle);
             captchaLen = 0;
             captchaAutoSent = false;
+            handler.removeCallbacks(captchaPoll);
+            captchaHave = false; captchaSrc = null;
             if (captchaImg != null) { captchaImg.setImageDrawable(null); captchaImg.setVisibility(View.GONE); }
             android.view.inputmethod.InputMethodManager im =
                     (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
