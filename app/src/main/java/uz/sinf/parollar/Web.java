@@ -219,5 +219,84 @@ final class Web {
         if (profile == null) return;
         org.json.JSONObject all = ckAll(c);
         if (all.has(profile)) { all.remove(profile); ckPut(c, all); }
+        org.json.JSONObject hm = homes(c);
+        if (hm.has(profile)) { hm.remove(profile); c.getSharedPreferences("sinf_data", Context.MODE_PRIVATE).edit().putString(HK, hm.toString()).apply(); }
+    }
+
+    // ------------------------------------------------ kirgandan keyingi sahifa
+    // Saqlangan manzil ko'pincha kirish sahifasi (masalan login.emaktab.uz). Kirish sahifasi
+    // sessiya tirik bo'lsa ham formani ko'rsatadi, avto-to'ldirish esa uni yana to'ldirib yuboradi —
+    // natijada har safar qaytadan kirish va captcha. Shuning uchun kirgandan keyin turgan sahifani
+    // eslab qolamiz va keyingi safar to'g'ridan-to'g'ri o'shani ochamiz. Sessiya o'lgan bo'lsa,
+    // sayt o'zi kirish sahifasiga qaytaradi va avto-to'ldirish odatdagidek ishlaydi.
+    private static final String HK = "home_urls";
+
+    private static org.json.JSONObject homes(Context c) {
+        try { return new org.json.JSONObject(c.getSharedPreferences("sinf_data", Context.MODE_PRIVATE).getString(HK, "{}")); }
+        catch (Exception e) { return new org.json.JSONObject(); }
+    }
+
+    static boolean isLoginUrl(String url) {
+        if (url == null) return true;
+        try {
+            Uri u = Uri.parse(url);
+            String h = u.getHost() == null ? "" : u.getHost().toLowerCase();
+            String p = (u.getPath() == null ? "" : u.getPath()) + "?" + (u.getQuery() == null ? "" : u.getQuery());
+            if (h.matches("^(login|auth|sso|id|passport|account|accounts|signin)\\..*")) return true;
+            return p.toLowerCase().matches(".*(login|logon|signin|sign-in|sign_in|/auth|kirish|captcha|logout|signout|chiqish|returnurl).*");
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** Kirilgan holatda ochilgan sahifani eslab qoladi (kirish/chiqish sahifalarini emas). */
+    static void saveHome(Context c, String profile, String url) {
+        if (profile == null || url == null || !url.startsWith("http") || isLoginUrl(url)) return;
+        try {
+            org.json.JSONObject hm = homes(c);
+            if (url.equals(hm.optString(profile))) return;
+            hm.put(profile, url);
+            c.getSharedPreferences("sinf_data", Context.MODE_PRIVATE).edit().putString(HK, hm.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Ochish uchun manzil: avval kirilgan sahifa (bo'lsa), aks holda saqlangan manzil. */
+    static String home(Context c, String profile, String fallback) {
+        if (profile == null) return fallback;
+        String h = homes(c).optString(profile, "");
+        return h.startsWith("http") ? h : fallback;
+    }
+
+    /** «Sessiya holati» oynasi uchun qisqa ma'lumot. */
+    static String sessionInfo(Context c, String profile, CookieManager cm, String startUrl) {
+        StringBuilder sb = new StringBuilder();
+        if (profile == null) return "Bu telefondagi WebView alohida sessiyalarni qo'llamaydi — har safar qaytadan kiriladi.\n«Android System WebView»ni yangilang.";
+        sb.append("Ochiladigan sahifa:\n").append(home(c, profile, startUrl)).append("\n\n");
+        org.json.JSONObject hosts = ckAll(c).optJSONObject(profile);
+        java.util.Set<String> hs = new java.util.LinkedHashSet<>();
+        try { hs.add(Uri.parse(startUrl).getHost()); } catch (Exception ignored) {}
+        if (hosts != null) for (java.util.Iterator<String> it = hosts.keys(); it.hasNext(); ) hs.add(it.next());
+        for (String h : hs) {
+            if (h == null) continue;
+            String live = cm == null ? null : cm.getCookie("https://" + h + "/");
+            String saved = hosts == null ? "" : hosts.optString(h);
+            sb.append(h).append("\n  hozir: ").append(names(live)).append("\n  saqlangan: ").append(names(saved)).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private static String names(String cookie) {
+        if (TextUtils.isEmpty(cookie)) return "yo'q";
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (String part : cookie.split(";")) {
+            int k = part.indexOf('=');
+            if (k <= 0) continue;
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(part.substring(0, k).trim());
+            n++;
+        }
+        return n + " ta (" + sb + ")";
     }
 }

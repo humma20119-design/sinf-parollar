@@ -244,6 +244,7 @@ public class GridActivity extends Activity {
             String cur = t.web.getUrl();
             if (cur == null || !cur.startsWith("http")) cur = t.acc.url;
             Web.saveCookies(this, prof, kcm, cur);
+            Web.saveHome(this, prof, cur);
             kcm.flush();
             KeepAlive.remember(this, prof, cur, t.web.getSettings().getUserAgentString());
         } catch (Exception ignored) {
@@ -339,7 +340,7 @@ public class GridActivity extends Activity {
         t.box.addView(head);
         t.box.addView(t.swipe, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         t.sawLogin = loggedIn.contains(a.id);
-        attachWeb(t, a.url);
+        attachWeb(t, Web.home(this, profileName(a), a.url));
         return t;
     }
 
@@ -416,6 +417,7 @@ public class GridActivity extends Activity {
                 t.errors = 0;
                 t.innerTop = true;
                 if (loggedIn.contains(a.id)) {
+                    if (t.sawLogin) Web.saveHome(GridActivity.this, profileName(a), u);
                     try { Web.saveCookies(GridActivity.this, profileName(a), ProfileStore.getInstance().getOrCreateProfile(profileName(a)).getCookieManager(), u); } catch (Exception ignored) {}
                 }
                 view.evaluateJavascript(Autofill.TOP_WATCH, null);
@@ -1235,6 +1237,7 @@ public class GridActivity extends Activity {
         pm.getMenu().add(0, 4, 3, "Loginni nusxalash");
         pm.getMenu().add(0, 5, 4, "Parolni nusxalash");
         pm.getMenu().add(0, 6, 5, "Chiqib, qaytadan kirish");
+        pm.getMenu().add(0, 7, 6, "Sessiya holati");
         pm.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1: toggleExpand(t); break;
@@ -1242,6 +1245,13 @@ public class GridActivity extends Activity {
                 case 3: t.web.reload(); break;
                 case 4: copy(t.acc.login, "Login nusxalandi"); break;
                 case 5: copy(t.acc.pass, "Parol nusxalandi"); break;
+                case 7: {
+                    String info;
+                    try { info = Web.sessionInfo(this, profileName(t.acc), ProfileStore.getInstance().getOrCreateProfile(profileName(t.acc)).getCookieManager(), t.acc.url); }
+                    catch (Exception e) { info = "Xato: " + e; }
+                    new AlertDialog.Builder(this).setTitle(t.acc.name).setMessage(info).setPositiveButton("Yopish", null).show();
+                    break;
+                }
                 case 6:
                     wipe(t.acc);
                     loggedIn.remove(t.acc.id);
@@ -1374,6 +1384,8 @@ public class GridActivity extends Activity {
     protected void onPause() {
         super.onPause();
         // Navbat bilan kiritish ketayotgan bo'lsa, fonda ham davom etadi; aks holda batareyani tejaymiz
+        // Ilova yopib yuborilsa ham kirilgan sessiyalar diskda qolsin
+        for (Tile t : tiles) keep(t);
         if (!running && !seqMode) {
             handler.removeCallbacks(ticker);
             for (Tile t : tiles) if (t.web != null) t.web.onPause();

@@ -111,6 +111,7 @@ public class BrowserActivity extends Activity {
             pm.getMenu().add(0, 3, 2, "Parolni nusxalash");
             pm.getMenu().add(0, 4, 3, "Sahifani yangilash");
             pm.getMenu().add(0, 5, 4, "Chiqib, qaytadan kirish");
+            pm.getMenu().add(0, 6, 6, "Sessiya holati");
             AutoRefresh.addSubMenu(this, pm.getMenu(), 5);
             pm.setOnMenuItemClickListener(item -> {
                 if (AutoRefresh.handle(this, item.getItemId())) {
@@ -125,6 +126,9 @@ public class BrowserActivity extends Activity {
                     case 2: copy(login, "Login nusxalandi"); break;
                     case 3: copy(pass, "Parol nusxalandi"); break;
                     case 4: web.reload(); break;
+                    case 6: new android.app.AlertDialog.Builder(this).setTitle(name)
+                            .setMessage(Web.sessionInfo(this, profile, profile == null ? null : cookieManager(), startUrl))
+                            .setPositiveButton("Yopish", null).show(); break;
                     case 5: passDone = false; submits = 0; ready = false; onceDone = false; nextAt = 0; updateTitle(); wipeSession(); web.loadUrl(startUrl); break;
                 }
                 return true;
@@ -191,7 +195,10 @@ public class BrowserActivity extends Activity {
                 if (Web.isInternal(u)) return;
                 errors = 0;
                 innerTop = true;
-                if (passDone) Web.saveCookies(BrowserActivity.this, profile, cookieManager(), u);
+                if (passDone) {
+                    Web.saveCookies(BrowserActivity.this, profile, cookieManager(), u);
+                    Web.saveHome(BrowserActivity.this, profile, u);
+                }
                 view.evaluateJavascript(Autofill.TOP_WATCH, null);
                 if (!passDone) injectAutofill(false);
                 else if (!ready) markReady();
@@ -238,7 +245,7 @@ public class BrowserActivity extends Activity {
         setContentView(root);
 
         Web.restoreCookies(this, profile, cookieManager());
-        web.loadUrl(url);
+        web.loadUrl(Web.home(this, profile, url));
         handler.postDelayed(ticker, 1000);
     }
 

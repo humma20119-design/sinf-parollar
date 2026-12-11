@@ -101,7 +101,10 @@ public class KeepAlive extends JobService {
                 i.url = e.optString("url");
                 i.ua = e.optString("ua");
                 try {
-                    i.cookie = ProfileStore.getInstance().getOrCreateProfile(p).getCookieManager().getCookie(i.url);
+                    CookieManager pcm = ProfileStore.getInstance().getOrCreateProfile(p).getCookieManager();
+                    Web.restoreCookies(this, p, pcm);   // ilova qayta ishga tushgan bo'lsa, yo'qolgan sessiya cookie'larini qaytaramiz
+                    i.url = Web.home(this, p, i.url);
+                    i.cookie = pcm.getCookie(i.url);
                 } catch (Exception ex) {
                     continue;
                 }
@@ -191,6 +194,8 @@ public class KeepAlive extends JobService {
     /** Asosiy oqimda: sayt bergan yangi cookie'larni akkaunt profiliga yozadi. */
     private void store(Item i) {
         if (i.setCookies.isEmpty()) return;
+        // Sayt kirish sahifasiga qaytargan bo'lsa — sessiya o'lgan; uning cookie'lari bilan saqlanganini buzmaymiz
+        if (i.finalUrl == null || Web.isLoginUrl(i.finalUrl)) return;
         try {
             CookieManager cm = ProfileStore.getInstance().getOrCreateProfile(i.profile).getCookieManager();
             for (String s : i.setCookies) {
@@ -198,6 +203,7 @@ public class KeepAlive extends JobService {
                 cm.setCookie(s.substring(0, nl), s.substring(nl + 1));
             }
             cm.flush();
+            Web.saveCookies(this, i.profile, cm, i.finalUrl);
         } catch (Exception ignored) {
         }
     }
