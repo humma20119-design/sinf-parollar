@@ -78,7 +78,7 @@ public class KeepAlive extends JobService {
 
     // ------------------------------------------------------------ ish
 
-    private static final class Item {
+    static final class Item {
         String profile, url, ua, cookie;
         final List<String> setCookies = new ArrayList<>();
         String finalUrl;
@@ -96,12 +96,8 @@ public class KeepAlive extends JobService {
         return true;
     }
 
-    /**
-     * Barcha saqlangan sessiyalarga bittadan yengil so'rov yuboradi (asosiy oqimdan chaqiriladi).
-     * Ish fonda tugagach done asosiy oqimda chaqiriladi. Qiladigan ish bo'lmasa false qaytaradi (done chaqirilmaydi).
-     */
-    static boolean runOnce(Context ctx, Runnable done) {
-        final Context c = ctx.getApplicationContext();
+    /** Tirik ushlanadigan sessiyalar ro'yxati (asosiy oqimda; yo'qolgan cookie'lar tiklanadi). */
+    static List<Item> collect(Context c) {
         final List<Item> items = new ArrayList<>();
         try {
             JSONObject all = new JSONObject(prefs(c).getString(KEY, "{}"));
@@ -117,7 +113,7 @@ public class KeepAlive extends JobService {
                 i.ua = e.optString("ua");
                 try {
                     CookieManager pcm = ProfileStore.getInstance().getOrCreateProfile(p).getCookieManager();
-                    Web.restoreCookies(c, p, pcm);   // ilova qayta ishga tushgan bo'lsa, yo'qolgan sessiya cookie'larini qaytaramiz
+                    Web.restoreCookies(c, p, pcm);
                     i.url = Web.home(c, p, i.url);
                     i.cookie = pcm.getCookie(i.url);
                 } catch (Exception ex) {
@@ -129,6 +125,20 @@ public class KeepAlive extends JobService {
             if (changed) prefs(c).edit().putString(KEY, all.toString()).apply();
         } catch (Exception ignored) {
         }
+        return items;
+    }
+
+    static void markDone(Context c) {
+        prefs(c).edit().putLong("keepalive_last", System.currentTimeMillis()).apply();
+    }
+
+    /**
+     * Barcha saqlangan sessiyalarga bittadan yengil so'rov yuboradi (asosiy oqimdan chaqiriladi).
+     * Ish fonda tugagach done asosiy oqimda chaqiriladi. Qiladigan ish bo'lmasa false qaytaradi (done chaqirilmaydi).
+     */
+    static boolean runOnce(Context ctx, Runnable done) {
+        final Context c = ctx.getApplicationContext();
+        final List<Item> items = collect(c);
         if (items.isEmpty()) return false;
 
         new Thread(() -> {

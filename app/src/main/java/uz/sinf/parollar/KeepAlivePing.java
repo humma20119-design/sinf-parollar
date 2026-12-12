@@ -72,6 +72,9 @@ public class KeepAlivePing extends BroadcastReceiver {
         }
         arm(c);                            // avval keyingisini qo'yamiz — xato bo'lsa ham zanjir uzilmasin
         if (!enabled(c)) return;
+        // Asosiy usul: ko'rinmas brauzerda sahifalarni to'liq ochish (skriptlar ham ishlaydi)
+        if (KeepAlive.hasSessions(c) && KeepAliveService.start(c)) return;
+        // Ishga tushmasa — oddiy so'rov
         final PendingResult pr = goAsync();
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         final PowerManager.WakeLock wl = pm == null ? null : pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "svu:keepalive");
