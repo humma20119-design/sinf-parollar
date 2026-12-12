@@ -72,6 +72,12 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.parseColor("#1F4D3A"));
         prefs = getSharedPreferences("sinf_data", MODE_PRIVATE);
+        // Android 13+: fonda sessiyalar yangilanayotganini ko'rsatish uchun bildirishnoma ruxsati (bir marta so'raladi)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked_notif", false)
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("asked_notif", true).apply();
+            try { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 77); } catch (Exception ignored) {}
+        }
         if (!License.isActive(this)) {
             startActivity(new Intent(this, LicenseActivity.class));
             finish();
