@@ -25,7 +25,7 @@ import java.util.Map;
 
 /**
  * Saqlangan sessiyalarni "tirik" ushlab turadi: ilova yopiq bo'lsa ham
- * har ~20 daqiqada har bir akkaunt nomidan saytga bitta yengil so'rov yuboradi.
+ * har 5 daqiqada (KeepAlivePing budilnigi; bu ish — 20 daqiqalik zaxira) har bir akkaunt nomidan saytga bitta yengil so'rov yuboradi.
  * Ko'p saytlar sessiyani faqat harakatsizlik sababli o'chiradi — shu so'rov
  * bunga yo'l qo'ymaydi. Sayt yangi cookie bersa, u akkaunt profiliga yoziladi.
  */
@@ -56,6 +56,7 @@ public class KeepAlive extends JobService {
         } catch (Exception ignored) {
         }
         schedule(c);
+        KeepAlivePing.arm(c);
     }
 
     static void schedule(Context c) {
@@ -83,13 +84,27 @@ public class KeepAlive extends JobService {
         String finalUrl;
     }
 
-    private final Handler main = new Handler(Looper.getMainLooper());
+    private static final Handler main = new Handler(Looper.getMainLooper());
 
     @Override
     public boolean onStartJob(JobParameters params) {
+        return runOnce(this, () -> jobFinished(params, false));
+    }
+
+    @Override
+    public boolean onStopJob(JobParameters params) {
+        return true;
+    }
+
+    /**
+     * Barcha saqlangan sessiyalarga bittadan yengil so'rov yuboradi (asosiy oqimdan chaqiriladi).
+     * Ish fonda tugagach done asosiy oqimda chaqiriladi. Qiladigan ish bo'lmasa false qaytaradi (done chaqirilmaydi).
+     */
+    static boolean runOnce(Context ctx, Runnable done) {
+        final Context c = ctx.getApplicationContext();
         final List<Item> items = new ArrayList<>();
         try {
-            JSONObject all = new JSONObject(prefs(this).getString(KEY, "{}"));
+            JSONObject all = new JSONObject(prefs(c).getString(KEY, "{}"));
             long now = System.currentTimeMillis();
             boolean changed = false;
             for (Iterator<String> it = all.keys(); it.hasNext(); ) {
@@ -102,8 +117,8 @@ public class KeepAlive extends JobService {
                 i.ua = e.optString("ua");
                 try {
                     CookieManager pcm = ProfileStore.getInstance().getOrCreateProfile(p).getCookieManager();
-                    Web.restoreCookies(this, p, pcm);   // ilova qayta ishga tushgan bo'lsa, yo'qolgan sessiya cookie'larini qaytaramiz
-                    i.url = Web.home(this, p, i.url);
+                    Web.restoreCookies(c, p, pcm);   // ilova qayta ishga tushgan bo'lsa, yo'qolgan sessiya cookie'larini qaytaramiz
+                    i.url = Web.home(c, p, i.url);
                     i.cookie = pcm.getCookie(i.url);
                 } catch (Exception ex) {
                     continue;
@@ -111,24 +126,29 @@ public class KeepAlive extends JobService {
                 if (TextUtils.isEmpty(i.cookie)) continue;   // sessiya yo'q — tirik ushlaydigan narsa ham yo'q
                 items.add(i);
             }
-            if (changed) prefs(this).edit().putString(KEY, all.toString()).apply();
+            if (changed) prefs(c).edit().putString(KEY, all.toString()).apply();
         } catch (Exception ignored) {
         }
         if (items.isEmpty()) return false;
 
         new Thread(() -> {
-            for (Item i : items) ping(i);
+            // Bir vaqtda 6 tadan — ko'p akkaunt bo'lsa ham tez tugasin
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(Math.min(6, items.size()));
+            for (Item i : items) pool.execute(() -> ping(i));
+            pool.shutdown();
+            try { pool.awaitTermination(45, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
             main.post(() -> {
-                for (Item i : items) store(i);
-                jobFinished(params, false);
+                for (Item i : items) store(c, i);
+                prefs(c).edit().putLong("keepalive_last", System.currentTimeMillis()).apply();
+                done.run();
             });
         }).start();
         return true;
     }
 
-    @Override
-    public boolean onStopJob(JobParameters params) {
-        return true;
+    /** Saqlangan sessiyalar bormi (5 daqiqalik budilnikni yoqish-o'chirish uchun). */
+    static boolean hasSessions(Context c) {
+        try { return new JSONObject(prefs(c).getString(KEY, "{}")).length() > 0; } catch (Exception e) { return false; }
     }
 
     /** Tarmoq oqimida: cookie bilan GET, yo'naltirishlarni qo'lda kuzatib, yangi cookie'larni yig'adi. */
@@ -139,8 +159,8 @@ public class KeepAlive extends JobService {
             try {
                 c = (HttpURLConnection) new URL(url).openConnection();
                 c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(15000);
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(10000);
                 if (!TextUtils.isEmpty(i.ua)) c.setRequestProperty("User-Agent", i.ua);
                 if (!TextUtils.isEmpty(cookie)) c.setRequestProperty("Cookie", cookie);
                 c.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
@@ -192,7 +212,7 @@ public class KeepAlive extends JobService {
     }
 
     /** Asosiy oqimda: sayt bergan yangi cookie'larni akkaunt profiliga yozadi. */
-    private void store(Item i) {
+    private static void store(Context ctx, Item i) {
         if (i.setCookies.isEmpty()) return;
         // Sayt kirish sahifasiga qaytargan bo'lsa — sessiya o'lgan; uning cookie'lari bilan saqlanganini buzmaymiz
         if (i.finalUrl == null || Web.isLoginUrl(i.finalUrl)) return;
@@ -203,7 +223,7 @@ public class KeepAlive extends JobService {
                 cm.setCookie(s.substring(0, nl), s.substring(nl + 1));
             }
             cm.flush();
-            Web.saveCookies(this, i.profile, cm, i.finalUrl);
+            Web.saveCookies(ctx, i.profile, cm, i.finalUrl);
         } catch (Exception ignored) {
         }
     }

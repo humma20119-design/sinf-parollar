@@ -299,6 +299,7 @@ $('menuBtn').onclick=()=>{
     <button class="btn" id="mExp" type="button">Zaxira faylga saqlash</button>
     <button class="btn" id="mImp" type="button">Zaxira fayldan tiklash</button>
     <button class="btn" id="mSnap" type="button">Avtomatik nusxalar (oxirgi 7 kun)</button>
+    <button class="btn" id="mKa" type="button"></button>
     <button class="btn" id="mShare" type="button">Ilova havolasini nusxalash</button>
     <button class="btn" id="mTos" type="button">Foydalanish shartlari va maxfiylik</button>
     <button class="btn" id="mKeys" type="button">🔑 Faollashtirish kalitlari (administrator)</button></div>
@@ -306,6 +307,10 @@ $('menuBtn').onclick=()=>{
   $('mExp').onclick=()=>{closeSheet();A.exportBackup(JSON.stringify({app:'sinf-parollar',v:2,date:new Date().toLocaleString(),...data},null,1))};
   $('mImp').onclick=()=>{closeSheet();A.importBackup()};
   $('mSnap').onclick=showSnapshots;
+  const kaTxt=()=>{let on=true,last='';try{on=A.keepAliveOn();last=A.keepAliveLast()}catch(e){}
+    $('mKa').textContent=(on?'✅':'⬜')+' Sessiyani har 5 daqiqada yangilash'+(on&&last?' · oxirgisi '+last:'')};
+  if(A.keepAliveOn){kaTxt();$('mKa').onclick=()=>{const on=!A.keepAliveOn();A.setKeepAlive(on);kaTxt();
+    toast(on?'Yoqildi: kirilgan sessiyalar har 5 daqiqada yangilanadi':'O\'chirildi')}}else $('mKa').remove();
   $('mTos').onclick=()=>{closeSheet();showTerms(false)};
   $('mKeys').onclick=()=>{closeSheet();if(A.openKeys)A.openKeys()};
   $('mShare').onclick=()=>{copy('https://github.com/humma20119-design/svu-ilova/releases/latest/download/app-release.apk','Havola nusxalandi — endi yuboring');};

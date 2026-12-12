@@ -548,6 +548,24 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean keepAliveOn() {
+            return KeepAlivePing.enabled(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void setKeepAlive(boolean on) {
+            KeepAlivePing.setEnabled(MainActivity.this, on);
+        }
+
+        @JavascriptInterface
+        public String keepAliveLast() {
+            long t = getSharedPreferences("sinf_data", MODE_PRIVATE).getLong("keepalive_last", 0);
+            if (t == 0) return "";
+            long m = (System.currentTimeMillis() - t) / 60000;
+            return m < 1 ? "hozirgina" : m + " daqiqa oldin";
+        }
+
+        @JavascriptInterface
         public int classLimit() {
             return License.classLimit(MainActivity.this);
         }
