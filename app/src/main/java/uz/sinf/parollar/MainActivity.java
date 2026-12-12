@@ -564,6 +564,18 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String keepAliveStatus() {
+            return KeepAlive.statusJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void keepAliveNow() {
+            runOnUiThread(() -> {
+                if (!KeepAliveService.start(MainActivity.this)) KeepAlive.runOnce(MainActivity.this, () -> {});
+            });
+        }
+
+        @JavascriptInterface
         public String keepAliveLast() {
             long t = getSharedPreferences("sinf_data", MODE_PRIVATE).getLong("keepalive_last", 0);
             if (t == 0) return "";

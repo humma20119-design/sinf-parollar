@@ -43,12 +43,23 @@ public class KeepAlive extends JobService {
 
     /** Akkaunt brauzeri yopilganda chaqiriladi: qaysi profilni, qaysi sahifa orqali tirik ushlashni eslab qoladi. */
     static void remember(Context c, String profile, String url, String ua) {
+        remember(c, profile, url, ua, null, null, null);
+    }
+
+    /** Ism/login/parol bilan: ko'rinmas brauzer sessiya tugaganini ko'rsa, o'zi qayta kira oladi. */
+    static void remember(Context c, String profile, String url, String ua, String name, String login, String pass) {
         if (profile == null || url == null || !url.startsWith("http")) return;
         if (looksLikeLogout(url)) return;
         try {
             JSONObject all = new JSONObject(prefs(c).getString(KEY, "{}"));
-            JSONObject e = new JSONObject();
+            JSONObject old = all.optJSONObject(profile);
+            JSONObject e = old != null ? old : new JSONObject();
             e.put("url", url);
+            if (name != null) e.put("name", name);
+            if (login != null) e.put("login", login);
+            if (pass != null) e.put("pass", pass);
+            e.put("st", "ok");
+            e.put("st_t", System.currentTimeMillis());
             e.put("ua", ua == null ? "" : ua);
             e.put("t", System.currentTimeMillis());
             all.put(profile, e);
@@ -79,7 +90,8 @@ public class KeepAlive extends JobService {
     // ------------------------------------------------------------ ish
 
     static final class Item {
-        String profile, url, ua, cookie;
+        String profile, url, ua, cookie, name, login, pass, st;
+        long loginTry;
         final List<String> setCookies = new ArrayList<>();
         String finalUrl;
     }
@@ -111,6 +123,11 @@ public class KeepAlive extends JobService {
                 i.profile = p;
                 i.url = e.optString("url");
                 i.ua = e.optString("ua");
+                i.name = e.optString("name");
+                i.login = e.optString("login");
+                i.pass = e.optString("pass");
+                i.st = e.optString("st");
+                i.loginTry = e.optLong("login_t");
                 try {
                     CookieManager pcm = ProfileStore.getInstance().getOrCreateProfile(p).getCookieManager();
                     Web.restoreCookies(c, p, pcm);
@@ -119,13 +136,48 @@ public class KeepAlive extends JobService {
                 } catch (Exception ex) {
                     continue;
                 }
-                if (TextUtils.isEmpty(i.cookie)) continue;   // sessiya yo'q — tirik ushlaydigan narsa ham yo'q
+                // Sessiya yo'q va o'zi qayta kira olmaydi — tirik ushlaydigan narsa yo'q
+                if (TextUtils.isEmpty(i.cookie) && TextUtils.isEmpty(i.login)) continue;
                 items.add(i);
             }
             if (changed) prefs(c).edit().putString(KEY, all.toString()).apply();
         } catch (Exception ignored) {
         }
         return items;
+    }
+
+    /** Akkaunt holati: ok — sessiya tirik; relogin — o'zi qayta kirdi; captcha — kirish uchun captcha kerak; dead — sessiya tugagan. */
+    static void setStatus(Context c, String profile, String st, boolean loginTried) {
+        try {
+            JSONObject all = new JSONObject(prefs(c).getString(KEY, "{}"));
+            JSONObject e = all.optJSONObject(profile);
+            if (e == null) return;
+            e.put("st", st);
+            e.put("st_t", System.currentTimeMillis());
+            if (loginTried) e.put("login_t", System.currentTimeMillis());
+            prefs(c).edit().putString(KEY, all.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Menyu uchun: [{n:ism, s:holat, t:vaqt}] */
+    static String statusJson(Context c) {
+        org.json.JSONArray out = new org.json.JSONArray();
+        try {
+            JSONObject all = new JSONObject(prefs(c).getString(KEY, "{}"));
+            for (Iterator<String> it = all.keys(); it.hasNext(); ) {
+                JSONObject e = all.optJSONObject(it.next());
+                if (e == null) continue;
+                JSONObject o = new JSONObject();
+                String n = e.optString("name");
+                o.put("n", TextUtils.isEmpty(n) ? e.optString("login", "?") : n);
+                o.put("s", e.optString("st", "ok"));
+                o.put("t", e.optLong("st_t", e.optLong("t")));
+                out.put(o);
+            }
+        } catch (Exception ignored) {
+        }
+        return out.toString();
     }
 
     static void markDone(Context c) {

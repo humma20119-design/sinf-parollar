@@ -246,7 +246,7 @@ public class GridActivity extends Activity {
             Web.saveCookies(this, prof, kcm, cur);
             Web.saveHome(this, prof, cur);
             kcm.flush();
-            KeepAlive.remember(this, prof, cur, t.web.getSettings().getUserAgentString());
+            KeepAlive.remember(this, prof, cur, t.web.getSettings().getUserAgentString(), t.acc.name, t.acc.login, t.acc.pass);
         } catch (Exception ignored) {
         }
     }

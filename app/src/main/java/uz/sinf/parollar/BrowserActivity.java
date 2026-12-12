@@ -412,7 +412,7 @@ public class BrowserActivity extends Activity {
             if (profile != null && web != null && passDone) {
                 String cur = web.getUrl();
                 if (cur == null || !cur.startsWith("http")) cur = startUrl;
-                KeepAlive.remember(this, profile, cur, web.getSettings().getUserAgentString());
+                KeepAlive.remember(this, profile, cur, web.getSettings().getUserAgentString(), name, login, pass);
             }
         }
         if (web != null) web.destroy();

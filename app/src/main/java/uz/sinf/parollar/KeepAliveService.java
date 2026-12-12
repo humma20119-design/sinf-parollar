@@ -119,20 +119,38 @@ public class KeepAliveService extends Service {
             return;
         }
         final boolean[] done = {false};
+        final boolean[] tried = {false};      // shu safar login/parol bilan qayta kirishga urindikmi
+        final boolean[] captcha = {false};    // sahifada captcha chiqdimi
+        final boolean[] inForm = {false};     // sahifada login formasi bor edi
+        // Avto-to'ldirish skripti chaqiradigan ko'prik (ko'rinmas brauzer uchun soddalashtirilgan)
+        w.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface public void alreadyIn() {}
+            @android.webkit.JavascriptInterface public void passFilled() { inForm[0] = true; }
+            @android.webkit.JavascriptInterface public void submitted() {}
+            @android.webkit.JavascriptInterface public void setTop(boolean b) {}
+            @android.webkit.JavascriptInterface public void captcha(boolean p) { if (p) captcha[0] = true; }
+        }, "SinfBridge");
         final Runnable close = () -> {
             if (done[0]) return;
             done[0] = true;
+            String st;
             try {
                 String cur = w.getUrl();
                 CookieManager cm = ProfileStore.getInstance().getOrCreateProfile(it.profile).getCookieManager();
                 cm.flush();
-                // Kirish sahifasiga qaytarilgan bo'lsa — sessiya tugagan; saqlangan nusxani buzmaymiz
-                if (cur != null && !Web.isLoginUrl(cur)) {
+                boolean onLogin = cur == null || Web.isLoginUrl(cur) || (inForm[0] && !tried[0]);
+                if (!onLogin && !captcha[0]) {
                     Web.saveCookies(this, it.profile, cm, cur);
                     Web.saveHome(this, it.profile, cur);
+                    st = tried[0] ? "relogin" : "ok";
+                } else {
+                    // Kirish sahifasiga qaytarilgan — sessiya tugagan; saqlangan nusxani buzmaymiz
+                    st = captcha[0] ? "captcha" : "dead";
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable e) {
+                st = "error";
             }
+            KeepAlive.setStatus(this, it.profile, st, tried[0]);
             open.remove(w);
             try { w.stopLoading(); w.destroy(); } catch (Throwable ignored) {}
             active--;
@@ -149,6 +167,20 @@ public class KeepAliveService extends Service {
             @Override
             public void onPageFinished(WebView view, String url) {
                 finished++;
+                view.evaluateJavascript(Autofill.CAPTCHA_CHECK, null);
+                // Sessiya tugagan (kirish sahifasi) — saqlangan login/parol bilan o'zimiz qayta kiramiz.
+                // Captcha chiqqan bo'lsa yoki yaqinda urinib ko'rilgan bo'lsa — urinmaymiz (akkaunt bloklanmasin).
+                boolean mayLogin = !tried[0] && it.login != null && !it.login.isEmpty()
+                        && !"captcha".equals(it.st)
+                        && System.currentTimeMillis() - it.loginTry > 30 * 60 * 1000L;
+                if (mayLogin && Web.isLoginUrl(url)) {
+                    tried[0] = true;
+                    h.postDelayed(() -> {
+                        if (done[0] || captcha[0]) return;
+                        try { view.evaluateJavascript(Autofill.build(KeepAliveService.this, it.login, it.pass, true, false), null); }
+                        catch (Throwable ignored) {}
+                    }, 1500);
+                }
                 // Yo'naltirishlar tugashini kutib, so'ng skriptlar ishlashi uchun biroz turamiz
                 h.removeCallbacksAndMessages(w);
                 h.postAtTime(close, w, android.os.SystemClock.uptimeMillis() + STAY_MS);

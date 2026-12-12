@@ -300,6 +300,7 @@ $('menuBtn').onclick=()=>{
     <button class="btn" id="mImp" type="button">Zaxira fayldan tiklash</button>
     <button class="btn" id="mSnap" type="button">Avtomatik nusxalar (oxirgi 7 kun)</button>
     <button class="btn" id="mKa" type="button"></button>
+    <button class="btn" id="mKaS" type="button">📋 Sessiyalar holati</button>
     <button class="btn" id="mShare" type="button">Ilova havolasini nusxalash</button>
     <button class="btn" id="mTos" type="button">Foydalanish shartlari va maxfiylik</button>
     <button class="btn" id="mKeys" type="button">🔑 Faollashtirish kalitlari (administrator)</button></div>
@@ -309,12 +310,24 @@ $('menuBtn').onclick=()=>{
   $('mSnap').onclick=showSnapshots;
   const kaTxt=()=>{let on=true,last='';try{on=A.keepAliveOn();last=A.keepAliveLast()}catch(e){}
     $('mKa').textContent=(on?'✅':'⬜')+' Sessiyani har 5 daqiqada yangilash'+(on&&last?' · oxirgisi '+last:'')};
+  if(A.keepAliveStatus)$('mKaS').onclick=showKaStatus;else $('mKaS').remove();
   if(A.keepAliveOn){kaTxt();$('mKa').onclick=()=>{const on=!A.keepAliveOn();A.setKeepAlive(on);kaTxt();
     toast(on?'Yoqildi: kirilgan sessiyalar har 5 daqiqada yangilanadi':'O\'chirildi')}}else $('mKa').remove();
   $('mTos').onclick=()=>{closeSheet();showTerms(false)};
   $('mKeys').onclick=()=>{closeSheet();if(A.openKeys)A.openKeys()};
   $('mShare').onclick=()=>{copy('https://github.com/humma20119-design/svu-ilova/releases/latest/download/app-release.apk','Havola nusxalandi — endi yuboring');};
 };
+function showKaStatus(){
+  let L=[];try{L=JSON.parse(A.keepAliveStatus())}catch(e){}
+  const W={ok:['✅','tirik'],relogin:['🔄','o\'zi qayta kirdi'],captcha:['⚠️','captcha kerak — o\'zingiz kiring'],dead:['❌','sessiya tugagan'],error:['❔','xato']};
+  const ago=t=>{if(!t)return'';const m=Math.round((Date.now()-t)/60000);return m<1?'hozir':m<60?m+' daq oldin':Math.round(m/60)+' soat oldin'};
+  L.sort((a,b)=>String(a.n).localeCompare(String(b.n)));
+  const rows=L.map(x=>{const w=W[x.s]||W.error;return`<div style="display:flex;gap:8px;padding:7px 0;border-bottom:1px solid #e6ece8"><span>${w[0]}</span><span style="flex:1"><b>${esc(x.n)}</b><br><small>${w[1]} · ${ago(x.t)}</small></span></div>`}).join('');
+  openSheet(`<h3>Sessiyalar holati</h3><p class="hint">Fonda tirik ushlanayotgan akkauntlar: ${L.length} ta. Ro'yxatda bo'lmagan akkauntga bir marta ilova orqali kiring.</p>
+    <div style="max-height:55vh;overflow:auto">${rows||'<p class="hint">Hali hech biri yo\'q.</p>'}</div>
+    <div class="row"><button class="btn pri" id="kaNow" type="button">Hozir yangilash</button></div>`);
+  $('kaNow').onclick=()=>{try{A.keepAliveNow()}catch(e){}closeSheet();toast('Yangilanmoqda — 1–2 daqiqadan keyin qayta qarang')};
+}
 window.onImport=txt=>{
   let d;try{d=JSON.parse(txt);if(!Array.isArray(d.classes))throw 0}catch(e){toast('Bu zaxira fayl emas');return}
   const n=d.classes.reduce((s,c)=>s+(c.accounts||[]).length,0);
