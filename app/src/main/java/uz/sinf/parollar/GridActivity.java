@@ -507,6 +507,17 @@ public class GridActivity extends Activity {
     }
 
     private void onCaptcha(Tile t, boolean present) {
+        // Yengil rejimda rasmlar yuklanmaydi — captcha rasmi ham. Captcha chiqqan oynachada rasmlarni yoqamiz.
+        if (present && t.web != null && t.web.getSettings().getBlockNetworkImage()) {
+            t.web.getSettings().setBlockNetworkImage(false);
+            final WebView w = t.web;
+            handler.postDelayed(() -> {
+                try {
+                    w.evaluateJavascript("(function(){var L=document.images;for(var i=0;i<L.length;i++){var g=L[i];" +
+                            "if(g.complete&&!g.naturalWidth&&g.src){var s=g.src;g.src='';g.src=s;}}})()", null);
+                } catch (Exception ignored) {}
+            }, 400);
+        }
         updateCaptchaTarget();
     }
 
@@ -1388,7 +1399,7 @@ public class GridActivity extends Activity {
                     t.web.getSettings().setBlockNetworkImage(light);
                     if (!light) t.web.reload();
                 }
-                Toast.makeText(this, light ? "Yengil rejim yoqildi: rasmlar yuklanmaydi" : "Rasmlar yana ko'rsatiladi",
+                Toast.makeText(this, light ? "Yengil rejim yoqildi: rasmlar yuklanmaydi (captcha rasmi bundan mustasno)" : "Rasmlar yana ko'rsatiladi",
                         Toast.LENGTH_SHORT).show();
             } else if (id == 10) {
                 for (Tile t : tiles) if (t.web != null) t.web.reload();
